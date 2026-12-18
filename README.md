@@ -33,25 +33,6 @@ runs, and recorded ICT and Posner runs. It does not contain application settings
 game's full per-question history.
 Treat backup files as private training data.
 
-## Direct links
-
-The website and desktop app open on **Info**. On the web, you can bookmark an exercise or copy its link from the navigation bar.
-
-| Page | Path |
-| --- | --- |
-| Info | `/` or `/info` |
-| Anecdotes | `/anecdotes` |
-| N-Back | `/nback` |
-| Cognitive Control Training | `/cct` |
-| Relational Reasoning Training | `/rrt` |
-| Inhibitory Control Training | `/ict` |
-| Posner | `/posner` |
-| Statistics | `/statistics` or `/stats` |
-
-N-Back starts at level 2 in 2D Dual mode on a new device or after a settings reset. Existing users keep their saved mode and level.
-
-`npm run build` writes a separate `index.html` for each path in `dist/` so direct visits work on GitHub Pages behind Cloudflare. The hosting service may add a trailing slash. The app accepts either form.
-
 ## QOL Improvements:
 
 - The suite opens on **Info**, where you can see what each exercise helps you practice and select one to start. **Anecdotes** collects community posts by exercise. Select a screenshot to enlarge it or open the PDF separately.
