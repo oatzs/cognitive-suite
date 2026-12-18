@@ -2,6 +2,7 @@
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/svelte'
 import { onMount } from 'svelte'
 import { get } from 'svelte/store'
+import { isWeb } from './routing.js'
 import { settings } from '../stores/settingsStore'
 import { gameSettings } from '../stores/gameSettingsStore'
 import { scores } from '../stores/scoreStore'
@@ -16,6 +17,8 @@ import ChartPopup from "./ChartPopup.svelte"
 import KeybindingsPopup from "./KeybindingsPopup.svelte"
 import InfoPopup from './InfoPopup.svelte'
 
+const web = isWeb(window.location)
+const panelIconClass = web ? 'size-6 lg:size-5' : 'btn btn-square btn-ghost h-8 lg:h-6'
 let open = false
 const toggle = () => open = !open
 const close = () => open = false
@@ -71,15 +74,25 @@ onMount(() => {
   class:grid-cols-[3fr_2fr_3fr]={!$mobile}
   >
     <div class="flex gap-2">
-      <button type="button" on:click|stopPropagation={toggle} bind:this={panelButtonRef} aria-label={open ? 'Close settings' : 'Open settings'}>
+      <button
+        type="button"
+        class={web ? 'btn btn-ghost h-9 gap-1 px-1 text-xs sm:gap-2 sm:px-2 sm:text-sm lg:h-8' : ''}
+        on:click|stopPropagation={toggle}
+        on:keydown={(event) => { if (web && event.code === 'Space') event.stopPropagation() }}
+        bind:this={panelButtonRef}
+        aria-label={open ? 'Close settings' : 'Open settings'}
+        aria-controls="nback-settings"
+        aria-expanded={open}
+      >
         {#if open}
-          <PanelLeftClose class="btn btn-square btn-ghost h-8 lg:h-6" />
+          <PanelLeftClose class={panelIconClass} />
         {:else}
-          <PanelLeftOpen class="btn btn-square btn-ghost h-8 lg:h-6" />
+          <PanelLeftOpen class={panelIconClass} />
         {/if}
+        {#if web}<span>Settings</span>{/if}
       </button>
     </div>
-    <div class="justify-self-center flex gap-4 select-none px-6 whitespace-nowrap max-w-[70svw] overflow-hidden"
+    <div class="justify-self-center flex gap-4 select-none whitespace-nowrap max-w-[70svw] overflow-hidden {web ? 'px-1 sm:px-6' : 'px-6'}"
       class:advance={$autoProgression.advance}
       class:fallback={$autoProgression.fallback}>
       <div>N {$gameSettings.rules === 'variable' ? '≤' : '='} {$gameSettings.nBack}</div>
@@ -113,6 +126,7 @@ onMount(() => {
 
   <div class="relative flex min-h-0 min-w-0 w-full flex-auto overflow-x-hidden duration-0">
     <nav
+      id="nback-settings"
       bind:this={drawerRef}
       class="absolute top-0 left-0 h-full overflow-y-auto w-86 sm:w-80 bg-base-200 border-r-1 shadow-lg transform transition-transform duration-150 z-50"
       class:-translate-x-86={!open} class:sm:-translate-x-80={!open}

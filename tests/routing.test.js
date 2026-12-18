@@ -38,6 +38,27 @@ describe('suite routes', () => {
     expect(viewFromLocation(new URL('https://suite.test/rrt'), '/suite/')).toBe('info')
   })
 
+  it('opens and closes N-Back settings from the same website button', async () => {
+    window.history.replaceState(null, '', '/nback')
+    const target = document.body.appendChild(document.createElement('div'))
+    const app = mount(App, { target })
+    try {
+      const toggle = target.querySelector('button[aria-label="Open settings"]')
+      expect(toggle.textContent.trim()).toBe('Settings')
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      toggle.querySelector('span').click()
+      await tick()
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      toggle.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await tick()
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      await unmount(app)
+      target.remove()
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('loads ICT directly, handles Back and Forward, and preserves a running session', async () => {
     window.history.replaceState(null, '', '/ict/')
     const target = document.body.appendChild(document.createElement('div'))

@@ -15,7 +15,7 @@ viewBySegment.set('info', 'info')
 viewBySegment.set('stats', 'statistics')
 export const entryPages = [...viewBySegment.keys()].filter(Boolean)
 
-const isWeb = location => location.protocol === 'http:' || location.protocol === 'https:'
+export const isWeb = location => location.protocol === 'http:' || location.protocol === 'https:'
 
 export function viewPath(view, location = window.location, base = import.meta.env.BASE_URL) {
   return isWeb(location) && Object.hasOwn(routes, view) ? base + routes[view] : null
