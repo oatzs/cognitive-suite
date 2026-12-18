@@ -6,6 +6,34 @@ If you want to try it out online:
 
 [https://cognitivesuite.org](https://cognitivesuite.org)
 
+## Downloads
+
+[Download the latest Cognitive Suite release](https://github.com/oatzs/cognitive-suite/releases/latest).
+Node.js and npm are not required to use these downloads. Yes, this project is compiled javaslop 😭
+
+- **Windows x64:** download the portable `.exe` and run it directly.
+- **macOS Apple Silicon:** download the `arm64.dmg`, open it, and drag the app to Applications.
+- **macOS Intel:** download the `x64.dmg`, open it, and drag the app to Applications.
+- **Linux x64:** download the `.AppImage`, mark it executable, and run it.
+
+Windows and macOS builds are currently unsigned, so the operating system may
+show a security warning on first launch.
+
+## Move training history between devices
+
+1. On the source device, open **Statistics** and select **Export JSON**.
+2. Move `cognitive-suite-backup.json` to the destination device.
+3. On the destination device, open **Statistics**, select **Import JSON**, and
+   choose the backup file.
+
+Imports are additive: sessions from both devices are merged, duplicates are
+skipped, and malformed or conflicting backups make no changes. The JSON backup
+contains completed Quad Box and DocCT sessions, completed timed Syllogimous
+runs, and recorded ICT runs. It does not contain application settings, Syllogimous profiles, or the
+game's full per-question history.
+Treat backup files as private training data.
+
+
 ## QOL Improvements:
 
 - Simple navigation between Quad Box, DocCT, Syllogimous, ICT, and a shared Statistics page.
@@ -56,33 +84,6 @@ Tracking starts with this update; earlier ICT runs were not stored.
 
 _Statistics are shown with example training data. Unfortunately, mindbuilding progress is rarely this straightforward!_
 
-
-## Downloads
-
-[Download the latest Cognitive Suite release](https://github.com/oatzs/cognitive-suite/releases/latest).
-Node.js and npm are not required to use these downloads. Yes, this project is compiled javaslop 😭
-
-- **Windows x64:** download the portable `.exe` and run it directly.
-- **macOS Apple Silicon:** download the `arm64.dmg`, open it, and drag the app to Applications.
-- **macOS Intel:** download the `x64.dmg`, open it, and drag the app to Applications.
-- **Linux x64:** download the `.AppImage`, mark it executable, and run it.
-
-Windows and macOS builds are currently unsigned, so the operating system may
-show a security warning on first launch.
-
-## Move training history between devices
-
-1. On the source device, open **Statistics** and select **Export JSON**.
-2. Move `cognitive-suite-backup.json` to the destination device.
-3. On the destination device, open **Statistics**, select **Import JSON**, and
-   choose the backup file.
-
-Imports are additive: sessions from both devices are merged, duplicates are
-skipped, and malformed or conflicting backups make no changes. The JSON backup
-contains completed Quad Box and DocCT sessions, completed timed Syllogimous
-runs, and recorded ICT runs. It does not contain application settings, Syllogimous profiles, or the
-game's full per-question history.
-Treat backup files as private training data.
 
 ## Build from source (if you care)
 
