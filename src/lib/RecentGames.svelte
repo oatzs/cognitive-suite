@@ -119,6 +119,8 @@
     <tr>
       <th>Date</th>
       <th>Game</th>
+      <th class="text-center">Level</th>
+      <th class="text-center">d′</th>
       <th class="text-center">Total</th>
       <th class="text-center">Position</th>
       <th class="text-center">Audio</th>
@@ -135,6 +137,8 @@
       <tr>
         <td>{getTimeLabel(game.timestamp)}</td>
         <td>{getGameShortName(game)}</td>
+        <td class="text-center">{Number.isFinite(game.levelProgress) ? (game.nBack + game.levelProgress).toFixed(2) : '—'}</td>
+        <td class="text-center">{Number.isFinite(game.dp) ? game.dp.toFixed(2) : '—'}</td>
         <td class="text-center border-r-1 border-[#FFFFFF22]"><span class={'py-1 px-2 ' + getPercentClass(game?.total?.percent)}>{formatPercent(game?.total?.percent)}</span></td>
         <td class="text-center"><span class={'text-sm px-1 ' + getPercentClass(game?.scores?.position?.percent)}>{formatPercent(game?.scores?.position?.percent)}</span></td>
         <td class="text-center"><span class={'text-sm px-1 ' + getPercentClass(game?.scores?.audio?.percent)}>{formatPercent(game?.scores?.audio?.percent)}</span></td>

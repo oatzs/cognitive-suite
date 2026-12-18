@@ -93,8 +93,16 @@
         <p>
           You can press multiple keys if more than one aspect matches. The game continues with a new cube every few seconds.
           After a set amount of trials, you'll be scored on your accuracy.
-          If you do well enough, you're n-back level will be advanced by 1.
-          Stay focused and try to get as high a score as possible!
+          With auto progression on, your results determine the next level.
+        </p>
+        <p class="mt-4">
+          <strong>d′ Progression</strong> uses hits and false alarms to adjust difficulty in smaller steps.
+          At 2.50, you still look back two trials. As progress rises, trials get faster, matches become
+          less common, and more near-matches appear. Turn off auto progression to hold a level steady.
+        </p>
+        <p class="mt-4">
+          The first time you play with a voice, the game downloads its sounds before the round.
+          Your browser keeps them for later rounds when local storage is available.
         </p>
       </div>
       {:else if tab === 'misc'}

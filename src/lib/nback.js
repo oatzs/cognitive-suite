@@ -1,15 +1,19 @@
 import { COLOR_POOL, SHAPE_POOL, getAudioPool, POSITION_POOL, POSITION_POOL_2D, TETRIS_POOL, ICONS_A_POOL, ICONS_B_POOL, ALL_SHAPES_POOL } from "./constants.js"
 import { createVoronoiPool } from "./voronoi.js"
 import { createArtPool } from "./generative.js"
+import { dPrimeDifficulty } from "./dPrime.js"
 import { NBackGame } from "./nbackGame.js"
 import { createGradientPool } from "./gradient.js"
 import { shuffle } from "./utils.js"
 
 export const generateGame = (gameSettings, globalSettings) => {
-  const nbackGame = new NBackGame(gameSettings)
+  const difficulty = gameSettings.dPrimeEnabled ? dPrimeDifficulty(gameSettings.levelProgress) : {}
+  const nbackGame = new NBackGame({ ...gameSettings, ...difficulty })
   nbackGame.addStimulus('position', getPositionPool(gameSettings))
   addNonTallyStimuli(nbackGame, gameSettings, globalSettings)
-  return nbackGame.generateGame()
+  const game = nbackGame.generateGame()
+  if (gameSettings.dPrimeEnabled) game.meta.levelProgress = gameSettings.levelProgress
+  return game
 }
 
 const addNonTallyStimuli = (nbackGame, gameSettings) => {

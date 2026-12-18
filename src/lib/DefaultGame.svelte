@@ -5,6 +5,8 @@ import SmallKey from "./SmallKey.svelte"
 import { generateGame } from "./nback"
 import { onDestroy } from "svelte"
 import { audioPlayer } from "./audioPlayer"
+import { error } from "../stores/errorStore"
+import { scoreDPrime } from "./dPrime"
 import { runAutoProgression } from "./autoProgression"
 import { settings } from "../stores/settingsStore"
 import { feedback } from "../stores/feedbackStore"
@@ -23,12 +25,14 @@ let gameMeta = {}
 let sessionSettings = {}
 let gameId = 0
 let controller
+let preparingAudio = false
 
 const resetRuntimeData = () => {
   gameDisplayInfo.set({})
   trials = []
   currentTrial = {}
   nextTrial = {}
+  preparingAudio = false
   trialsIndex = 0
   scoresheet = []
   presentation = { highlight: false }
@@ -65,10 +69,10 @@ const playTrial = async (i) => {
 
   selectTrial(i)
   presentation.highlight = true
-  const audioWait = currentTrial.audio ? makeCancellable(audioPlayer.play(currentTrial.audio)) : Promise.resolve()
+  const audioDuration = currentTrial.audio ? audioPlayer.play(currentTrial.audio) : 0
   const presentationWait = delay(Math.min(2000, gameMeta.trialTime - 350)).then(() => presentation.highlight = false)
-  const trialWait = delay(gameMeta.trialTime)
-  await Promise.all([audioWait, presentationWait, trialWait])
+  const trialWait = delay(Math.max(gameMeta.trialTime, audioDuration))
+  await Promise.all([presentationWait, trialWait])
   detectMissedStimuli()
   await playTrial(i + 1)
 }
@@ -86,10 +90,22 @@ const startGame = async () => {
   sessionSettings = structuredClone($settings)
   gameMeta = { ...structuredClone(game.meta), start: Date.now(), rotationSpeed: sessionSettings.rotationSpeed }
   gameDisplayInfo.set(gameMeta)
-  audioPlayer.cacheAudioSource(sessionSettings.gameSettings[sessionSettings.mode].audioSource)
   trials = structuredClone(game.trials)
   nextTrial = trials[0]
   scoresheet = new Array(trials.length).fill().map(() => ({}))
+  if (gameMeta.tags.includes('audio')) {
+    preparingAudio = true
+    try {
+      await controller.track(audioPlayer.cacheAudioSource(gameSettings.audioSource))
+    } catch (e) {
+      if (e instanceof SessionCancelledError) return
+      await controller.finish('cancelled')
+      error.set({ message: e.message })
+      return
+    }
+    preparingAudio = false
+    gameMeta.start = Date.now()
+  }
   selectTrial(0)
   try {
     await delay(700)
@@ -99,7 +115,7 @@ const startGame = async () => {
       console.debug('Game cancelled', e)
     } else {
       await controller.finish('cancelled')
-      throw e
+      error.set({ message: e.message, stacktrace: e.stack })
     }
   }
 }
@@ -108,7 +124,10 @@ const finalizeGame = async (status) => {
   const variant = sessionSettings.mode?.startsWith('custom') ? 'custom' : sessionSettings.mode
   const gameInfoRecord = { ...gameMeta, variant, timestamp: Date.now() }
   if (trialsIndex > gameInfoRecord.nBack) {
-    await analytics.scoreTrials(gameInfoRecord, status === 'completed' ? scoresheet : scoresheet.slice(0, trialsIndex), status)
+    const answers = status === 'completed' ? scoresheet : scoresheet.slice(0, trialsIndex)
+    const dp = scoreDPrime(gameInfoRecord, trials, answers)
+    if (dp !== null) gameInfoRecord.dp = dp
+    await analytics.scoreTrials(gameInfoRecord, answers, status)
     if (status === 'completed') {
       await runAutoProgression(gameInfoRecord, sessionSettings)
     }
@@ -168,8 +187,6 @@ const checkForMatch = (type) => {
 
 const delay = (ms) => controller.delay(ms)
 
-const makeCancellable = (originalPromise) => controller.track(originalPromise)
-
 const handleKey = (event) => {
   switch (event.code) {
     case 'Space':
@@ -204,6 +221,11 @@ onDestroy(() => {
 
 </script>
 
+{#if preparingAudio}
+  <div role="status" class="absolute inset-x-0 top-1/3 z-10 text-center pointer-events-none">
+    <span class="rounded bg-base-200 px-3 py-2">Loading audio…</span>
+  </div>
+{/if}
 
 <Grid trial={currentTrial} {nextTrial} {presentation} />
 {#if isMobile}
@@ -216,7 +238,7 @@ onDestroy(() => {
       on:keypress={suppressKey}
       on:keyup={suppressKey}
       tabindex="-1"
-    >{#if $isPlaying} Stop {:else} Play {/if}</button>
+    >{#if preparingAudio} Cancel {:else if $isPlaying} Stop {:else} Play {/if}</button>
   </div>
   <div class="grid grid-cols-[repeat(auto-fit,minmax(0,1fr))] grid-rows-1 max-w-full gap-1 row-start-3 md:mt-6">
     <SmallKey field="position" display="Position" isPlaying={$isPlaying} {checkForMatch}></SmallKey>
@@ -236,7 +258,7 @@ onDestroy(() => {
       on:keypress={suppressKey}
       on:keyup={suppressKey}
       tabindex="-1"
-    >{#if $isPlaying} Stop {:else} Play {/if}</button>
+    >{#if preparingAudio} Cancel {:else if $isPlaying} Stop {:else} Play {/if}</button>
   </div>
   <div class="game-button-lg-group row-start-2 col-start-1 pr-24">
     {#if !$gameDisplayInfo.tags?.includes('image')}

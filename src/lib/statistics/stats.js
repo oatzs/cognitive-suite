@@ -5,7 +5,7 @@ export const DEFAULT_THRESHOLDS = { advance: 80, fallback: 50 }
 const nbackMetrics = ['adjusted', 'brainWorkshop', 'sessions', 'n', 'nAccuracy', 'weightedAccuracy']
 
 export const TRAINERS = {
-  'quad-box': { label: 'Quad Box', metrics: nbackMetrics },
+  'quad-box': { label: 'Quad Box', metrics: [...nbackMetrics, 'dPrime', 'progressLevel'] },
   docct: { label: 'DocCT', defaultMode: '1-back', metrics: [...nbackMetrics, 'fastestInterval', 'responseTime'] },
   syllogimous: { label: 'Syllogimous', defaultMode: 'mixed', metrics: ['accuracy', 'sessions', 'responseTime'] },
   ict: { label: 'ICT', defaultMode: 'color', metrics: ['accuracy', 'sessions', 'responseTime', 'fastestInterval'] },
@@ -13,6 +13,8 @@ export const TRAINERS = {
 }
 
 export const METRICS = {
+  dPrime: { label: 'd′ sensitivity', shortLabel: 'd′', unit: 'score', precision: 2 },
+  progressLevel: { label: 'd′ progression level', shortLabel: 'Level', unit: 'score', precision: 2 },
   sessions: { label: 'Sessions per day', shortLabel: 'Sessions', unit: 'count', precision: 0 },
   adjusted: { label: 'Threshold score', shortLabel: 'Score', unit: 'score', precision: 2 },
   brainWorkshop: { label: 'Brain Workshop', shortLabel: 'BW score', unit: 'score', precision: 2 },
@@ -26,6 +28,16 @@ export const METRICS = {
 }
 
 const metricExplanations = {
+  dPrime: {
+    summary: 'Measures how well you distinguish matches from non-matches across all active stimuli.',
+    formula: 'z(hit rate) − z(false alarm rate)',
+    detail: 'Warm-up trials are excluded. A half-count correction keeps perfect scores finite.',
+  },
+  progressLevel: {
+    summary: 'Shows the difficulty at the start of each round with d′ progression enabled.',
+    formula: 'N + level progress',
+    examples: ['2-back with 0.50 progress → 2.50'],
+  },
   sessions: {
     summary: 'Counts completed sessions on each training day.',
     detail: 'The graph shows the total sessions completed that day; the best value is the busiest day.',
@@ -243,6 +255,10 @@ export function metricValue(session, metric, thresholds = DEFAULT_THRESHOLDS) {
   const n = session.nLevel
 
   switch (metric) {
+    case 'dPrime':
+      return Number.isFinite(session.raw?.dp) ? session.raw.dp : null
+    case 'progressLevel':
+      return Number.isFinite(n) && Number.isFinite(session.raw?.levelProgress) ? n + session.raw.levelProgress : null
     case 'sessions':
       return 1
     case 'adjusted': {

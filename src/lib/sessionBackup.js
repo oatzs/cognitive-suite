@@ -294,6 +294,13 @@ export function toPortableSession(game) {
     sanitized.nBack = finiteNumber(game.nBack, 'n-back level', { min: 0, max: 100 })
   }
 
+  if (source === 'quad-box' && !tallyMode) {
+    if (game.dp !== undefined) sanitized.dp = finiteNumber(game.dp, 'd′', { min: -10, max: 10 })
+    if (game.levelProgress !== undefined) {
+      sanitized.levelProgress = finiteNumber(game.levelProgress, 'level progress', { min: 0, max: 1 })
+    }
+  }
+
   const sessionId = optionalString(game.sessionId, 'session ID')
   const sourceSessionId = optionalString(game.sourceSessionId, 'source session ID')
   if (sessionId) sanitized.sessionId = sessionId

@@ -6,12 +6,13 @@ import AudioIndicator from "./AudioIndicator.svelte"
 import { generateTallyGame } from "./nback"
 import { onDestroy } from "svelte"
 import { audioPlayer } from "./audioPlayer"
+import { error } from "../stores/errorStore"
 import { settings } from "../stores/settingsStore"
 import { tallyFeedback } from "../stores/tallyFeedbackStore"
 import { analytics } from "../stores/analyticsStore"
 import { mobile } from "../stores/mobileStore"
 import { isPlaying, gameDisplayInfo } from "../stores/gameRunningStore"
-import { applyTallyCount, createSessionController } from "./sessionController"
+import { applyTallyCount, createSessionController, SessionCancelledError } from "./sessionController"
 
 let trials
 let currentTrial
@@ -23,12 +24,14 @@ let gameMeta = {}
 let sessionSettings = {}
 let gameId = 0
 let controller
+let preparingAudio = false
 
 const resetRuntimeData = () => {
   gameDisplayInfo.set({})
   trials = []
   currentTrial = {}
   nextTrial = {}
+  preparingAudio = false
   trialsIndex = 0
   scoresheet = []
   presentation = { highlight: false, flash: false }
@@ -78,7 +81,12 @@ const selectTrial = (i) => {
     nextTrial = trials[i+1]
   }
   if (currentTrial.audio) {
-    audioPlayer.play(currentTrial.audio)
+    try {
+      audioPlayer.play(currentTrial.audio)
+    } catch (e) {
+      error.set({ message: e.message })
+      void endGame('cancelled')
+    }
   }
 }
 
@@ -87,9 +95,21 @@ const startGame = async () => {
   sessionSettings = structuredClone($settings)
   gameMeta = { ...structuredClone(game.meta), start: Date.now(), rotationSpeed: sessionSettings.rotationSpeed }
   gameDisplayInfo.set(gameMeta)
-  audioPlayer.cacheAudioSource(sessionSettings.gameSettings[sessionSettings.mode].audioSource)
   trials = structuredClone(game.trials)
   scoresheet = new Array(trials.length).fill().map(() => ({}))
+  if (gameMeta.tags.includes('audio')) {
+    preparingAudio = true
+    try {
+      await controller.track(audioPlayer.cacheAudioSource(gameSettings.audioSource))
+    } catch (e) {
+      if (e instanceof SessionCancelledError) return
+      await controller.finish('cancelled')
+      error.set({ message: e.message })
+      return
+    }
+    preparingAudio = false
+    gameMeta.start = Date.now()
+  }
   presentation.highlight = true
   selectTrial(0)
 }
@@ -129,7 +149,7 @@ const toggleGame = () => {
 }
 
 const handleCount = (count) => {
-  if (controller.phase() !== 'active') return
+  if (preparingAudio || controller.phase() !== 'active') return
   const result = applyTallyCount({
     scoresheet,
     trialIndex: trialsIndex,
@@ -182,6 +202,12 @@ onDestroy(() => {
 
 </script>
 
+{#if preparingAudio}
+  <div role="status" class="absolute inset-x-0 top-1/3 z-10 text-center pointer-events-none">
+    <span class="rounded bg-base-200 px-3 py-2">Loading audio…</span>
+  </div>
+{/if}
+
 {#if $gameDisplayInfo.rules === 'vtally'}
 <VisualCrank trial={currentTrial} {nextTrial} trialIndex={trialsIndex} />
 {:else if $gameDisplayInfo.rules === 'atally'}
@@ -201,7 +227,7 @@ onDestroy(() => {
       on:keypress={suppressKey}
       on:keyup={suppressKey}
       tabindex="-1"
-    >{#if $isPlaying} Stop {:else} Play {/if}</button>
+    >{#if preparingAudio} Cancel {:else if $isPlaying} Stop {:else} Play {/if}</button>
   </div>
 {:else}
   <div class="w-full h-full flex items-center justify-center text-6xl row-start-1 col-start-1 select-none opacity-30">{trialDisplay}</div>
@@ -213,7 +239,7 @@ onDestroy(() => {
       on:keypress={suppressKey}
       on:keyup={suppressKey}
       tabindex="-1"
-    >{#if $isPlaying} Stop {:else} Play {/if}</button>
+    >{#if preparingAudio} Cancel {:else if $isPlaying} Stop {:else} Play {/if}</button>
   </div>
 {/if}
   <div class="w-full h-full flex gap-1 items-center justify-around py-1 row-start-3"

@@ -3,6 +3,7 @@
   import { gameSettings } from "../stores/gameSettingsStore"
   import { settings } from "../stores/settingsStore"
   import { isPlaying } from "../stores/gameRunningStore"
+  import { dPrimeDifficulty } from "./dPrime"
   import { Info, Settings } from "@lucide/svelte"
 
   let isShowingNBackSettingsPopup = false
@@ -87,6 +88,15 @@
     ['generative','Generative Art'],
   ])
 
+  const setProgress = (event) => {
+    const input = event.currentTarget
+    const value = input.valueAsNumber
+    if (Number.isFinite(value)) {
+      gameSettings.setField('levelProgress', Math.max(0, Math.min(1, Math.round(value * 100) / 100)))
+    }
+    input.value = $gameSettings.levelProgress.toFixed(2)
+  }
+
   $: numTrials = $gameSettings.numTrials
 </script>
 
@@ -121,16 +131,35 @@
   {/if}
 </div>
 {#if 'trialTime' in $gameSettings}
+<div class="my-2 flex items-center justify-between gap-2">
+  <label for="d-prime-enabled" class="text-base">d′ Progression</label>
+  <input id="d-prime-enabled" type="checkbox" bind:checked={$gameSettings.dPrimeEnabled} class="toggle" />
+</div>
+{#if $gameSettings.dPrimeEnabled}
+  {@const difficulty = dPrimeDifficulty($gameSettings.levelProgress)}
+  <div class="grid grid-cols-[6fr_4fr] items-center gap-4">
+    <label for="level-progress">Level progress</label>
+    <input id="level-progress" class="input" type="number" min="0" max="1" step="0.01" value={$gameSettings.levelProgress.toFixed(2)} on:change={setProgress} />
+  </div>
+  <dl class="my-2 grid grid-cols-[1fr_auto] gap-y-1 rounded bg-base-100 p-3 text-sm">
+    <dt>Trial time</dt><dd class="text-right">{difficulty.trialTime} ms</dd>
+    <dt>Match chance</dt><dd class="text-right">{difficulty.matchChance}%</dd>
+    <dt>Interference</dt><dd class="text-right">{difficulty.interference}%</dd>
+  </dl>
+  <p class="mb-2 text-sm">Progress adjusts difficulty within each N level. Hits raise d′ and false alarms lower it.</p>
+{:else}
 <div class="flex flex-col gap-1">
   <label class="text-base" for="trial-time-range">Trial time: {$gameSettings.trialTime}ms
     <input id="trial-time-range" type="range" min="100" max="5000" bind:value={$gameSettings.trialTime} step="100" class="range" />
   </label>
 </div>
 {/if}
+{/if}
 <div class="grid grid-cols-[6fr_4fr] items-center gap-4">
   <label for="num-trials" class="text-base">Num trials:</label>
   <input id="num-trials" type="number" min="10" max="999" value={numTrials} on:input={(e) => clampNumber('numTrials', 10, +e.target.value, 999)} step="1" class="input" />
 </div>
+{#if !$gameSettings.dPrimeEnabled}
 <div class="flex flex-col gap-1">
   <label class="text-base">
     <span class="flex items-center justify-between">
@@ -160,6 +189,7 @@
     <input type="range" min="0" max="75" bind:value={$gameSettings.interference} step="1" class="range" />
   </label>
 </div>
+{/if}
 {#if $settings.mode !== 'vtally' && $settings.mode !== 'atally'}
 <div class="flex flex-col gap-1">
   <div class="grid grid-cols-[4fr_6fr] items-center gap-4">

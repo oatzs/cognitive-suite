@@ -95,7 +95,7 @@ onMount(() => {
     <div class="justify-self-center flex gap-4 select-none whitespace-nowrap max-w-[70svw] overflow-hidden {web ? 'px-1 sm:px-6' : 'px-6'}"
       class:advance={$autoProgression.advance}
       class:fallback={$autoProgression.fallback}>
-      <div>N {$gameSettings.rules === 'variable' ? '≤' : '='} {$gameSettings.nBack}</div>
+      <div>N {$gameSettings.rules === 'variable' ? '≤' : '='} {$gameSettings.dPrimeEnabled ? ($gameSettings.nBack + $gameSettings.levelProgress).toFixed(2) : $gameSettings.nBack}</div>
       {#if $settings.mode === 'tally'}
       <div>W = {getPositionWidthDisplay()}</div>
       {/if}
@@ -112,7 +112,7 @@ onMount(() => {
       <div>Today: {$analytics.playTime || '0m 00s'} · {$analytics.sessionCount || 0} session{$analytics.sessionCount === 1 ? '' : 's'}</div>
       {/if}
       {#if $scores.total && !$isPlaying && !$mobile}
-        <div>Last: {($scores.total.percent * 100).toFixed(0)}%</div>
+        <div>Last: {($scores.total.percent * 100).toFixed(0)}%{#if $gameSettings.dPrimeEnabled && Number.isFinite($analytics.lastGame?.dp)} · d′ {$analytics.lastGame.dp.toFixed(2)}{/if}</div>
         {#if $scores.total.averageTrialTime}
           <div>{($scores.total.averageTrialTime / 1000).toFixed(2)}s/t</div>
         {/if}
@@ -164,6 +164,15 @@ onMount(() => {
           <label for="enable-auto-progression" class="text-base">Auto progression:</label>
           <input id="enable-auto-progression" type="checkbox" bind:checked={$settings.enableAutoProgression} class="toggle" />
         </div>
+        {#if $gameSettings.dPrimeEnabled}
+          <p class="text-sm">
+            {#if $settings.enableAutoProgression}
+              d′ of 1.70 or higher adds progress. Below 1.20, progress drops. At 0.90 progress, N increases.
+            {:else}
+              Level progress stays fixed until you change it.
+            {/if}
+          </p>
+        {:else}
         <div class="flex flex-col gap-1">
           <label class="text-base">When ≥ {$settings.successCriteria}%
             <input disabled={!$settings.enableAutoProgression} type="range" min="0" max="100" value={$settings.successCriteria} on:input={(e) => updateSuccessCriteria(+e.target.value)} step="1" class="range" />
@@ -184,6 +193,7 @@ onMount(() => {
             <input disabled={!$settings.enableAutoProgression} type="range" min="1" max="9" bind:value={$settings.failureComboRequired} step="1" class="range" />
           </label>
         </div>
+        {/if}
         </fieldset>
         {/if}
         <div class="my-1"></div>
