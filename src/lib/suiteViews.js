@@ -1,4 +1,5 @@
 import { Box, BrainCircuit, ChartNoAxesCombined, Columns2, Info, MessagesSquare, Network, Sigma } from '@lucide/svelte'
+import { isWeb } from './routing.js'
 
 export const exercises = [
   {
@@ -42,6 +43,9 @@ export const exercises = [
     icon: Columns2,
     skill: 'Semantic Long-Term Memory Retrieval',
     description: 'Adaptive Posner targets Semantic Long-Term Memory Retrieval (LTMR) speed. By requiring rapid, millisecond-level rule evaluations across visual word and symbol pairs, Posner minimizes semantic encoding and retrieval latency. Real-world transfer includes eliminating “tip-of-the-tongue” word-finding delays, boosting reading speed and text decoding fluency, and improving long-term memory accessibility.',
+    tip: isWeb(window.location)
+      ? 'Start with classic mode and when you can consistently hit level 8-10 switch to Advanced (multi) mode. Timed, 15 minutes, and adaptive are good.'
+      : null,
   },
 ]
 
