@@ -2,6 +2,7 @@ import { settings } from '../stores/settingsStore.js'
 import { deleteDB } from './gamedb.js'
 import { clearDocctPersistence } from './docct/persistence.js'
 import { clearIctPersistence } from './ict/persistence.js'
+import { SETTINGS_KEY as POSNER_SETTINGS_KEY } from './posner/constants.js'
 import {
   clearSyllogimousStorage,
   deleteSyllogimousDatabase,
@@ -30,6 +31,7 @@ export function createAppDataRepository({
       }
       clearDocctPersistence(storage)
       clearIctPersistence(storage)
+      storage?.removeItem(POSNER_SETTINGS_KEY)
       clearSyllogimousData(storage)
       resetQuadSettings()
     },

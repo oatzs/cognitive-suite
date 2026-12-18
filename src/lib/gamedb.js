@@ -1,5 +1,6 @@
 import { getGameDay, getTruncatedDate } from "./utils"
 import { createSessionId } from "./sessionId"
+import { sanitizePosnerSession, SessionBackupError } from "./sessionBackup.js"
 const DB_NAME = "QuadBoxNBack"
 const DB_VERSION = 3
 const STORE_NAME = "games"
@@ -265,42 +266,74 @@ export async function addIctSession(session) {
   if (typeof session.adaptive !== 'boolean' || typeof session.endedEarly !== 'boolean') return false
   if (session.adaptive && session.minimumWindowMs > session.startingWindowMs) return false
 
-  const record = {
+  return addAnswerSession('ict', {
     sessionId: session.sessionId,
-    source: 'ict',
-    sourceSessionId: session.sessionId,
-    timestamp,
-    start,
+    startedAt: startedAt.toISOString(),
+    completedAt: completedAt.toISOString(),
+    durationSec,
+    mode: session.mode,
+    adaptive: session.adaptive,
+    startingWindowMs: session.startingWindowMs,
+    minimumWindowMs: session.minimumWindowMs,
+    fastestIntervalMs: session.fastestIntervalMs,
+    endingIntervalMs: session.endingIntervalMs,
+    correctCount: hits,
+    totalAnswers: completedTrials,
+    averageResponseTimeMs: session.averageResponseTimeMs,
+    endedEarly: session.endedEarly,
+  })
+}
+
+export async function addPosnerSession(session) {
+  try {
+    return addAnswerSession('posner', sanitizePosnerSession(session))
+  } catch (error) {
+    if (error instanceof SessionBackupError) return false
+    throw error
+  }
+}
+
+export async function getPosnerHistory() {
+  const db = await openDB()
+  try {
+    // Read only this trainer's string session IDs from the compound index.
+    const index = db.transaction(STORE_NAME).objectStore(STORE_NAME).index('source_session')
+    const rows = await new Promise((resolve, reject) => {
+      const request = index.getAll(IDBKeyRange.bound(['posner'], ['posner', []]))
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    return rows.filter(row => row.status === 'completed')
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .map(row => row.posner)
+  } finally {
+    db.close()
+  }
+}
+
+async function addAnswerSession(source, session) {
+  const { sessionId, totalAnswers, correctCount } = session
+  const record = {
+    sessionId,
+    source,
+    sourceSessionId: sessionId,
+    timestamp: Date.parse(session.completedAt),
+    start: Date.parse(session.startedAt),
     status: 'completed',
-    title: `ict ${session.mode}`,
-    mode: 'ict',
+    title: `${source} ${session.mode}`,
+    mode: source,
     variant: session.mode,
     tags: ['answer'],
-    scores: { answer: { hits, misses: completedTrials - hits } },
-    completedTrials,
-    ict: {
-      sessionId: session.sessionId,
-      startedAt: startedAt.toISOString(),
-      completedAt: completedAt.toISOString(),
-      durationSec,
-      mode: session.mode,
-      adaptive: session.adaptive,
-      startingWindowMs: session.startingWindowMs,
-      minimumWindowMs: session.minimumWindowMs,
-      fastestIntervalMs: session.fastestIntervalMs,
-      endingIntervalMs: session.endingIntervalMs,
-      correctCount: hits,
-      totalAnswers: completedTrials,
-      averageResponseTimeMs: session.averageResponseTimeMs,
-      endedEarly: session.endedEarly,
-    },
+    scores: { answer: { hits: correctCount, misses: totalAnswers - correctCount } },
+    completedTrials: totalAnswers,
+    [source]: session,
   }
 
   const db = await openDB()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite')
     const store = tx.objectStore(STORE_NAME)
-    const existing = store.index('source_session').getKey(['ict', session.sessionId])
+    const existing = store.index('source_session').getKey([source, sessionId])
     let added = false
     existing.onsuccess = () => {
       if (existing.result === undefined) {
@@ -555,8 +588,8 @@ const addScoreMetadata = (game) => {
   }
   game.source = game.source || 'quad-box'
   game.variant = game.variant || game.title || game.mode || 'unknown'
-  if (game.source === 'ict' && Number.isFinite(game.ict?.durationSec)) {
-    game.elapsedSeconds = Math.max(0, game.ict.durationSec)
+  if (['ict', 'posner'].includes(game.source) && Number.isFinite(game[game.source]?.durationSec)) {
+    game.elapsedSeconds = Math.max(0, game[game.source].durationSec)
   } else if ('start' in game) {
     game.elapsedSeconds = (game.timestamp - game.start) / 1000
   } else {

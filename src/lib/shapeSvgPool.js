@@ -23,7 +23,7 @@ class ShapeSvgPool {
   }
 
   async _loadShapes() {
-    const response = await fetch('sprites/shapes.html')
+    const response = await fetch(`${import.meta.env.BASE_URL}sprites/shapes.html`)
     const text = await response.text()
 
     const parser = new DOMParser()

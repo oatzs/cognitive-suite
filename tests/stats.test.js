@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   chooseInitialProgressMode,
   filterSessions,
+  formatMetric,
   getBestThresholdScores,
   getLifetimeTotals,
   getMetricExplanation,
@@ -75,6 +76,7 @@ describe('N-aware score metrics', () => {
       'weightedAccuracy',
       'fastestInterval',
       'responseTime',
+      'peakLevel',
     ]) {
       expect(getMetricExplanation(key).summary).toBeTruthy()
     }
@@ -195,6 +197,34 @@ describe('session normalization and game days', () => {
     expect(metricValue(normalized, 'fastestInterval')).toBe(0.85)
   })
 
+  it('tracks Posner peak levels separately from N-back and ignores missing response times', () => {
+    const normalized = normalizeGame({
+      source: 'posner',
+      mode: 'posner',
+      timestamp: new Date(2026, 0, 6, 12).getTime(),
+      scores: { answer: { hits: 8, misses: 2 } },
+      posner: {
+        mode: 'trials', durationSec: 20, correctCount: 8, totalAnswers: 10,
+        averageResponseTimeMs: 394, peakLevel: 7.5, endingLevel: 7,
+      },
+    })
+    expect(normalized).toMatchObject({
+      source: 'posner', sourceLabel: 'Posner', modeKey: 'posner:trials', modeLabel: 'Fixed trials',
+      accuracy: 0.8, durationSec: 20, hits: 8, possible: 10, responseTimeMs: 394, nLevel: null, peakLevel: 7.5,
+    })
+    expect(formatMetric(metricValue(normalized, 'peakLevel'), 'peakLevel')).toBe('7.5')
+    expect(metricValue(normalized, 'adjusted')).toBeNull()
+    expect(metricValue(normalized, 'responseTime')).toBe(394)
+    const timedOut = normalizeGame({
+      source: 'posner', posner: { timeouts: 3, totalAnswers: 3, averageResponseTimeMs: 0 },
+    })
+    expect(timedOut.responseTimeMs).toBeNull()
+    expect(metricValue(timedOut, 'responseTime')).toBeNull()
+    expect(metricValue(session(), 'peakLevel')).toBeNull()
+    expect(groupDaily([normalized, { ...normalized, peakLevel: 2 }, session()], 'peakLevel'))
+      .toEqual([{ day: '2026-01-06', average: 4.75, best: 7.5, count: 2 }])
+  })
+
   it('groups generated tri configurations under Custom N-back', () => {
     const normalized = normalizeGame({
       timestamp: new Date(2026, 0, 6, 12).getTime(),
@@ -306,6 +336,15 @@ describe('statistics aggregation', () => {
     ])
   })
 
+  it('offers each recorded Posner mode once and excludes other trainers', () => {
+    const timed = normalizeGame({ source: 'posner', variant: 'time' })
+    const trials = normalizeGame({ source: 'posner', variant: 'trials' })
+    expect(getProgressModeOptions([timed, trials, timed, session()], 'posner')).toEqual([
+      { key: 'posner:trials', label: 'Fixed trials', source: 'posner' },
+      { key: 'posner:time', label: 'Timed', source: 'posner' },
+    ])
+  })
+
   it('initially selects Quad when only Quad has progress data', () => {
     const sessions = [
       session({ modeKey: 'quad-box:quad', modeLabel: 'Quad', variant: 'quad' }),
@@ -402,6 +441,8 @@ describe('statistics aggregation', () => {
       session({ modeKey: 'quad-box:custom', durationSec: 300 }),
       session({ source: 'ict', modeKey: 'ict:color', durationSec: 45 }),
       session({ source: 'ict', modeKey: 'ict:switch', durationSec: 15 }),
+      session({ source: 'posner', modeKey: 'posner:trials', durationSec: 30 }),
+      session({ source: 'posner', modeKey: 'posner:time', durationSec: 60 }),
     ])
 
     expect(totals).toEqual({
@@ -410,6 +451,7 @@ describe('statistics aggregation', () => {
       quad: { sessions: 1, durationSec: 120 },
       dual: { sessions: 1, durationSec: 60 },
       ict: { sessions: 2, durationSec: 60 },
+      posner: { sessions: 2, durationSec: 90 },
     })
   })
 
@@ -423,6 +465,17 @@ describe('statistics aggregation', () => {
 })
 
 describe('CSV export', () => {
+  it('exports Posner peak levels and N-back levels in separate columns', () => {
+    const timed = normalizeGame({ source: 'posner', variant: 'time', posner: { peakLevel: 7 } })
+    const [headers, posner, quad] = sessionsToCsv([timed, session()]).split('\n').map((line) => line.split(','))
+    expect(posner[headers.indexOf('trainer')]).toBe('Posner')
+    expect(posner[headers.indexOf('mode')]).toBe('Timed')
+    expect(posner[headers.indexOf('peak_level')]).toBe('7')
+    expect(posner[headers.indexOf('n_level')]).toBe('')
+    expect(quad[headers.indexOf('peak_level')]).toBe('')
+    expect(quad[headers.indexOf('n_level')]).toBe('2')
+  })
+
   it('quotes trainer-provided labels safely', () => {
     const csv = sessionsToCsv([session({ modeLabel: 'Dual, custom' })])
     expect(csv).toContain('"Dual, custom"')

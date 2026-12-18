@@ -5,7 +5,7 @@
   export let onSessionComplete = () => {}
   export let onDataReset = () => {}
 
-  const frameSource = `${import.meta.env.BASE_URL}syllogimous/index.html`
+  const frameSource = `${import.meta.env.BASE_URL}syllogimous/index.html?v=1.8.0`
   const messageSource = 'cognitive-suite:syllogimous'
   let frame
 

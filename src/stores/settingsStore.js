@@ -5,7 +5,7 @@ const STORAGE_KEY = 'quad-box-settings'
 
 const defaultSettings = {
   version: "v3",
-  mode: 'quad',
+  mode: 'dual',
   theme: 'dark',
   gameSettings: {
     quad: {
@@ -35,7 +35,7 @@ const defaultSettings = {
       enableShape: false,
       enableColor: false,
       enableImage: false,
-      grid: 'rotate3D',
+      grid: 'static2D',
       rules: 'none',
       audioSource: 'letters2',
       colorSource: 'basic',

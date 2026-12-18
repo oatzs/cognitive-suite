@@ -108,6 +108,8 @@ main { min-height: 100vh; }
 .home { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px; margin-bottom: 18px; }
 .mode { display: flex; flex-direction: column; }
 .mode .btn { align-self: flex-start; }
+.mode.recommended { --accent: var(--green); border-color: var(--accent); }
+.mode.recommended h3 { color: var(--accent); }
 
 /* ---------------- settings ---------------- */
 

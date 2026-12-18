@@ -4,7 +4,7 @@ import { getAudioPool } from "./constants"
 class AudioPlayer {
   constructor() {
     this.audioCache = new Map()
-    this.location = 'audio/'
+    this.location = `${import.meta.env.BASE_URL}audio/`
   }
 
   createHowl(url) {

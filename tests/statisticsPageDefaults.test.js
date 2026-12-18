@@ -19,6 +19,7 @@ vi.mock('../src/lib/gamedb', () => ({
 }))
 
 import StatisticsPage from '../src/lib/statistics/StatisticsPage.svelte'
+import { getAllCompletedGames } from '../src/lib/gamedb'
 
 describe('Statistics page defaults', () => {
   let component
@@ -56,7 +57,7 @@ describe('Statistics page defaults', () => {
     expect(target.querySelector('[data-measure-option="accuracy"]')).toBeNull()
   })
 
-  it('shows trainer-specific lifetime cards and all five cards for all trainers', async () => {
+  it('shows trainer-specific lifetime cards and all six cards for all trainers', async () => {
     target = document.createElement('div')
     document.body.append(target)
     component = mount(StatisticsPage, { target })
@@ -79,8 +80,9 @@ describe('Statistics page defaults', () => {
     expect(lifetime().textContent).toContain('Quad N-back')
     expect(lifetime().textContent).toContain('Dual N-back')
     expect(lifetime().textContent).toContain('ICT')
-    expect(lifetime().querySelectorAll('[data-lifetime-card]')).toHaveLength(5)
-    expect(lifetime().querySelector('[data-lifetime-grid]').className).toContain('2xl:grid-cols-5')
+    expect(lifetime().textContent).toContain('Posner')
+    expect(lifetime().querySelectorAll('[data-lifetime-card]')).toHaveLength(6)
+    expect(lifetime().querySelector('[data-lifetime-grid]').className).toContain('2xl:grid-cols-6')
     expect(target.querySelector('[data-testid="activity-lifetime-layout"]').className)
       .toContain('xl:grid-cols-[max-content_minmax(0,1fr)]')
 
@@ -94,5 +96,48 @@ describe('Statistics page defaults', () => {
     await tick()
     expect(target.querySelector('[data-measure-option="fastestInterval"]')).not.toBeNull()
     expect(target.querySelector('[data-measure-option="adjusted"]')).toBeNull()
+  })
+
+  it('offers only Posner measures even before the first session', async () => {
+    target = document.createElement('div')
+    document.body.append(target)
+    component = mount(StatisticsPage, { target })
+    await vi.waitFor(() => expect(target.querySelector('[data-lifetime-grid]')).not.toBeNull())
+
+    const trainer = target.querySelector('.stats-control select')
+    trainer.value = 'posner'
+    trainer.dispatchEvent(new Event('change', { bubbles: true }))
+    await tick()
+    expect(target.querySelector('[data-lifetime-card="posner"]').textContent).toContain('0 sessions')
+    expect(target.querySelector('tbody').textContent).toContain('No completed sessions')
+    const trigger = target.querySelector('[data-measure-trigger]')
+    expect(trigger.textContent).toContain('Peak level')
+    trigger.click()
+    await tick()
+    expect([...target.querySelectorAll('[data-measure-option]')].map((option) => option.dataset.measureOption))
+      .toEqual(['peakLevel', 'accuracy', 'responseTime', 'sessions'])
+  })
+
+  it('shows Posner progression, timeouts and early endings in recent sessions', async () => {
+    getAllCompletedGames.mockResolvedValueOnce([{
+      id: 2, status: 'completed', timestamp: Date.now(), source: 'posner', mode: 'posner', variant: 'time',
+      posner: {
+        mode: 'time', durationSec: 25, progression: 'adaptive', startingLevel: 3, endingLevel: 4, peakLevel: 5,
+        totalAnswers: 10, correctCount: 7, timeouts: 1, averageResponseTimeMs: 371, endedEarly: true,
+      },
+    }])
+    target = document.createElement('div')
+    document.body.append(target)
+    component = mount(StatisticsPage, { target })
+    await vi.waitFor(() => expect(target.querySelector('[data-lifetime-grid]')).not.toBeNull())
+
+    const trainer = target.querySelector('.stats-control select')
+    trainer.value = 'posner'
+    trainer.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(target.querySelector('[data-lifetime-card="posner"]')?.textContent).toContain('0m 25s'))
+    expect(target.querySelector('[aria-label="Progress mode"] [aria-pressed="true"]').textContent).toBe('Timed')
+    const recent = target.querySelector('tbody').textContent
+    expect(recent).toContain('7/10 correct · adaptive progression · Level 3 → 4 (peak 5)')
+    expect(recent).toContain('371ms response · 1 timeout · Ended early')
   })
 })

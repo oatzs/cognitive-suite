@@ -1,6 +1,6 @@
 <script>
   import { settings } from "../stores/settingsStore"
-  $: frameSrc = $settings.theme === 'dark' ? 'frame-dark.svg' : 'frame-light.svg'
+  $: frameSrc = `${import.meta.env.BASE_URL}frame-${$settings.theme === 'dark' ? 'dark' : 'light'}.svg`
   $: classes = `absolute w-full h-full ${$$props.class}`
 </script>
 

@@ -4,7 +4,7 @@
   export let onActiveChange = () => {}
   export let onSessionComplete = () => {}
 
-  const frameSource = `${import.meta.env.BASE_URL}ict/index.html`
+  const frameSource = `${import.meta.env.BASE_URL}ict/trainer.html`
   const messageSource = 'cognitive-suite:ict'
   let frame
   let pendingSaves = Promise.resolve()

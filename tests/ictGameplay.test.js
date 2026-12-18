@@ -9,7 +9,7 @@ let dom
 let evaluate
 
 beforeEach(() => {
-  dom = new JSDOM(readFileSync(new URL('index.html', root), 'utf8'), {
+  dom = new JSDOM(readFileSync(new URL('trainer.html', root), 'utf8'), {
     url: 'https://suite.test/ict/', runScripts: 'outside-only',
   })
   const context = dom.getInternalVMContext()
@@ -51,6 +51,14 @@ const records = () => dom.window.messages.filter(message => message.type === 'se
 function scoreTrials(correct = true, isPractice = false) {
   evaluate(`ICT.GNG._finishTrial({isNoGo: false, isPractice: ${isPractice}, correct: ${correct}, response: true, rt: 150, choice: 'go'});`)
 }
+
+it('lists Mixed go/no-go first as the only recommended mode', () => {
+  const cards = [...document().querySelectorAll('.home .mode')]
+  expect(cards).toHaveLength(variants.length)
+  expect(cards.filter(card => card.classList.contains('recommended'))).toEqual([cards[0]])
+  expect(cards[0].querySelector('h3').textContent).toBe('Mixed go/no-go (Recommended)')
+  expect(cards[0].querySelector('button').dataset.variant).toBe('mixed')
+})
 
 describe('ICT adaptive settings', () => {
   it.each(variants)('offers editable starting/minimum windows in %s mode', variant => {

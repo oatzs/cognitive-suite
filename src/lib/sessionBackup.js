@@ -1,3 +1,5 @@
+import { LEVELS, TRIAL_COUNT } from './posner/constants.js'
+
 export const SESSION_BACKUP_SCHEMA_VERSION = 2
 export const MAX_BACKUP_SESSIONS = 100_000
 export const MAX_BACKUP_CHARACTERS = 25 * 1024 * 1024
@@ -17,7 +19,7 @@ export class SessionBackupError extends Error {
 
 const isPlainObject = (value) => Object.prototype.toString.call(value) === '[object Object]'
 const unsafeObjectKeys = new Set(['__proto__', 'constructor', 'prototype'])
-const sessionSources = new Set(['quad-box', 'docct', 'syllogimous', 'ict'])
+const sessionSources = new Set(['quad-box', 'docct', 'syllogimous', 'ict', 'posner'])
 
 const finiteNumber = (value, field, { min = -Infinity, max = Infinity } = {}) => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
@@ -205,6 +207,59 @@ const sanitizeIct = (ict) => {
   }
 }
 
+export function sanitizePosnerSession(session) {
+  if (!isPlainObject(session)) throw new SessionBackupError('Posner session data is required')
+  const startedAt = new Date(requiredString(session.startedAt, 'Posner start time'))
+  const completedAt = new Date(requiredString(session.completedAt, 'Posner completion time'))
+  if (!Number.isFinite(startedAt.getTime()) || !Number.isFinite(completedAt.getTime()) ||
+      startedAt < MIN_SESSION_TIMESTAMP || completedAt > MAX_SESSION_TIMESTAMP || startedAt > completedAt) {
+    throw new SessionBackupError('Invalid Posner session times')
+  }
+  const durationSec = finiteNumber(session.durationSec, 'Posner duration', {
+    min: 0,
+    max: Math.min(MAX_DURATION_SECONDS, (completedAt - startedAt) / 1000),
+  })
+  const { mode, progression, startingLevel, endingLevel, peakLevel, endedEarly } = session
+  if (!['trials', 'time'].includes(mode)) throw new SessionBackupError('Invalid Posner mode')
+  if (!['normal', 'adaptive', 'manual'].includes(progression) || typeof endedEarly !== 'boolean') {
+    throw new SessionBackupError('Invalid Posner session settings')
+  }
+  if (![startingLevel, endingLevel, peakLevel].every(level => LEVELS.includes(level)) ||
+      peakLevel < Math.max(startingLevel, endingLevel) ||
+      (progression === 'manual' && (startingLevel !== endingLevel || startingLevel !== peakLevel))) {
+    throw new SessionBackupError('Invalid Posner levels')
+  }
+  const totalAnswers = integerNumber(session.totalAnswers, 'Posner answer count', { min: 1, max: mode === 'trials' ? TRIAL_COUNT : MAX_COUNT })
+  const correctCount = integerNumber(session.correctCount, 'Posner correct count', { min: 0, max: totalAnswers })
+  const timeouts = integerNumber(session.timeouts, 'Posner timeouts', { min: 0, max: totalAnswers - correctCount })
+  const averageResponseTimeMs = finiteNumber(session.averageResponseTimeMs, 'Posner response time', {
+    min: 0,
+    max: timeouts === totalAnswers ? 0 : MAX_INTERVAL_MS,
+  })
+  return {
+    sessionId: requiredString(session.sessionId, 'Posner session ID'),
+    startedAt: startedAt.toISOString(),
+    completedAt: completedAt.toISOString(),
+    durationSec, mode, progression, startingLevel, endingLevel, peakLevel,
+    totalAnswers, correctCount, timeouts, averageResponseTimeMs, endedEarly,
+  }
+}
+
+function validateAnswerSession(game, session, source, label) {
+  if (game.source !== source || Date.parse(session.completedAt) !== game.timestamp || Date.parse(session.startedAt) !== game.start) {
+    throw new SessionBackupError(`${label} session times do not match session timestamps`)
+  }
+  if (session.sessionId !== game.sessionId || session.sessionId !== game.sourceSessionId) {
+    throw new SessionBackupError(`${label} session identity does not match session ID`)
+  }
+  if (game.mode !== source || game.variant !== session.mode || game.completedTrials !== session.totalAnswers ||
+      game.tags.length !== 1 || game.tags[0] !== 'answer' || Object.keys(game.scores).length !== 1 ||
+      game.scores.answer?.hits !== session.correctCount || game.scores.answer?.misses !== session.totalAnswers - session.correctCount) {
+    throw new SessionBackupError(`${label} session scores do not match session data`)
+  }
+  if (game.nBack !== undefined) throw new SessionBackupError(`${label} sessions cannot have an n-back level`)
+}
+
 export function toPortableSession(game) {
   if (!isPlainObject(game)) throw new SessionBackupError('Invalid session record')
   if (game.status !== 'completed') throw new SessionBackupError('Only completed sessions can be imported')
@@ -235,7 +290,7 @@ export function toPortableSession(game) {
     completedTrials: integerNumber(game.completedTrials, 'completed trials', { min: 0, max: MAX_COUNT }),
   }
 
-  if (!['syllogimous', 'ict'].includes(source) || game.nBack !== undefined) {
+  if (!['syllogimous', 'ict', 'posner'].includes(source) || game.nBack !== undefined) {
     sanitized.nBack = finiteNumber(game.nBack, 'n-back level', { min: 0, max: 100 })
   }
 
@@ -287,21 +342,16 @@ export function toPortableSession(game) {
   }
   const ict = sanitizeIct(game.ict)
   if (ict) {
-    if (source !== 'ict' || new Date(ict.completedAt).getTime() !== timestamp || new Date(ict.startedAt).getTime() !== sanitized.start) {
-      throw new SessionBackupError('ICT session times do not match session timestamps')
-    }
-    if (ict.sessionId !== sanitized.sessionId || ict.sessionId !== sanitized.sourceSessionId) {
-      throw new SessionBackupError('ICT session identity does not match session ID')
-    }
-    if (sanitized.mode !== 'ict' || sanitized.variant !== ict.mode || sanitized.completedTrials !== ict.totalAnswers ||
-        sanitized.tags.length !== 1 || sanitized.tags[0] !== 'answer' || Object.keys(sanitized.scores).length !== 1 ||
-        sanitized.scores.answer?.hits !== ict.correctCount || sanitized.scores.answer?.misses !== ict.totalAnswers - ict.correctCount) {
-      throw new SessionBackupError('ICT session scores do not match session data')
-    }
-    if (sanitized.nBack !== undefined) throw new SessionBackupError('ICT sessions cannot have an n-back level')
+    validateAnswerSession(sanitized, ict, 'ict', 'ICT')
     sanitized.ict = ict
   } else if (source === 'ict') {
     throw new SessionBackupError('ICT session data is required')
+  }
+  if (source === 'posner' || game.posner != null) {
+    if (docct) throw new SessionBackupError('Posner sessions cannot include DocCT data')
+    const posner = sanitizePosnerSession(game.posner)
+    validateAnswerSession(sanitized, posner, 'posner', 'Posner')
+    sanitized.posner = posner
   }
   return sanitized
 }

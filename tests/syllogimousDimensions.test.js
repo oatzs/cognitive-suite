@@ -116,12 +116,20 @@ describe('RRT dimensions through 7D', () => {
     expect(dom.window.document.getElementById('total-display').textContent).toBe('0m 0s')
   })
 
-  it('defaults new profiles to Voronoi emoji with no premise scrambling', () => {
-    expect(evaluate('defaultSavedata.useJunkEmoji')).toBe(true)
-    expect(evaluate('defaultSavedata.scrambleFactor')).toBe(0)
-    expect(evaluate('savedata.useJunkEmoji')).toBe(true)
-    expect(evaluate('savedata.scrambleFactor')).toBe(0)
-    expect(dom.window.document.getElementById('p-28').checked).toBe(true)
+  it('starts a fresh profile with standard emoji and 80% premise scrambling', () => {
+    const defaults = { useEmoji: true, useNonsenseWords: false, useJunkEmoji: false, scrambleFactor: 80 }
+    expect(evaluate('defaultSavedata')).toMatchObject(defaults)
+    expect(evaluate('savedata')).toMatchObject(defaults)
+    expect(evaluate('createStimuli(12).every(item => emoji.includes(item))')).toBe(true)
+    expect(dom.window.document.getElementById('p-21').checked).toBe(true)
+    expect(dom.window.document.getElementById('p-31').value).toBe('80')
+  })
+
+  it('preserves saved stimulus choices and a zero scramble factor on reload', () => {
+    const saved = { useEmoji: false, useNonsenseWords: true, useJunkEmoji: true, scrambleFactor: 0 }
+    evaluate(`Object.assign(savedata, ${JSON.stringify(saved)}); PROFILE_STORE.saveProfiles(); PROFILE_STORE.loadProfiles()`)
+    expect(evaluate('savedata')).toMatchObject(saved)
+    expect(dom.window.document.getElementById('p-21').checked).toBe(false)
     expect(dom.window.document.getElementById('p-31').value).toBe('0')
   })
 

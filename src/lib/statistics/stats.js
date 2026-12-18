@@ -2,6 +2,16 @@ import { getGameDay } from '../utils'
 
 export const DEFAULT_THRESHOLDS = { advance: 80, fallback: 50 }
 
+const nbackMetrics = ['adjusted', 'brainWorkshop', 'sessions', 'n', 'nAccuracy', 'weightedAccuracy']
+
+export const TRAINERS = {
+  'quad-box': { label: 'Quad Box', metrics: nbackMetrics },
+  docct: { label: 'DocCT', defaultMode: '1-back', metrics: [...nbackMetrics, 'fastestInterval', 'responseTime'] },
+  syllogimous: { label: 'Syllogimous', defaultMode: 'mixed', metrics: ['accuracy', 'sessions', 'responseTime'] },
+  ict: { label: 'ICT', defaultMode: 'color', metrics: ['accuracy', 'sessions', 'responseTime', 'fastestInterval'] },
+  posner: { label: 'Posner', defaultMode: 'trials', metrics: ['peakLevel', 'accuracy', 'responseTime', 'sessions'] },
+}
+
 export const METRICS = {
   sessions: { label: 'Sessions per day', shortLabel: 'Sessions', unit: 'count', precision: 0 },
   adjusted: { label: 'Threshold score', shortLabel: 'Score', unit: 'score', precision: 2 },
@@ -12,6 +22,7 @@ export const METRICS = {
   weightedAccuracy: { label: 'Weighted N + accuracy', shortLabel: 'Weighted score', unit: 'score', precision: 2 },
   fastestInterval: { label: 'Fastest interval', shortLabel: 'Fastest', unit: 'seconds', precision: 2, lowerIsBetter: true },
   responseTime: { label: 'Response time', shortLabel: 'Response', unit: 'milliseconds', precision: 0, lowerIsBetter: true },
+  peakLevel: { label: 'Peak level', shortLabel: 'Peak level', unit: 'score', precision: 1 },
 }
 
 const metricExplanations = {
@@ -50,6 +61,10 @@ const metricExplanations = {
   responseTime: {
     summary: 'Shows the average time between a prompt and the response.',
     detail: 'Measured in milliseconds. A lower value means responses were faster.',
+  },
+  peakLevel: {
+    summary: 'Shows the highest level reached in a Posner session.',
+    detail: 'The daily average uses each session’s peak level. The daily best is the highest of those peaks.',
   },
 }
 
@@ -106,34 +121,15 @@ const titleCase = (value) => String(value || '')
   .replace(/\b\w/g, (letter) => letter.toUpperCase())
 
 export function normalizeGame(game) {
-  const source = game.source === 'docct'
-    ? 'docct'
-    : game.source === 'syllogimous'
-      ? 'syllogimous'
-      : game.source === 'ict'
-        ? 'ict'
-        : 'quad-box'
+  const source = Object.hasOwn(TRAINERS, game.source) ? game.source : 'quad-box'
+  const details = source === 'quad-box' ? undefined : game[source]
   const timestamp = numberOrNull(game.timestamp) ?? Date.now()
-  const hits = numberOrNull(game.total?.hits)
-    ?? numberOrNull(game.docct?.correctCount)
-    ?? numberOrNull(game.syllogimous?.correctCount)
-    ?? numberOrNull(game.ict?.correctCount)
-    ?? 0
-  const possible = numberOrNull(game.total?.possible)
-    ?? numberOrNull(game.docct?.totalAnswers)
-    ?? numberOrNull(game.syllogimous?.totalAnswers)
-    ?? numberOrNull(game.ict?.totalAnswers)
-    ?? 0
+  const hits = numberOrNull(game.total?.hits) ?? numberOrNull(details?.correctCount) ?? 0
+  const possible = numberOrNull(game.total?.possible) ?? numberOrNull(details?.totalAnswers) ?? 0
   const accuracy = numberOrNull(game.total?.percent)
     ?? numberOrNull(game.docct?.accuracy)
     ?? (possible > 0 ? hits / possible : 0)
-  const recordedVariant = source === 'docct'
-    ? game.variant || game.docct?.mode || '1-back'
-    : source === 'syllogimous'
-      ? game.variant || game.syllogimous?.mode || 'mixed'
-      : source === 'ict'
-        ? game.variant || game.ict?.mode || 'color'
-    : game.variant || game.title || game.mode || 'custom'
+  const recordedVariant = game.variant || details?.mode || TRAINERS[source].defaultMode || game.title || game.mode || 'custom'
   const variant = source === 'quad-box' && (recordedVariant === 'tri' || String(recordedVariant).toLowerCase().startsWith('custom'))
     ? 'custom'
     : recordedVariant
@@ -155,23 +151,24 @@ export function normalizeGame(game) {
   return {
     id: game.id,
     source,
-    sourceLabel: source === 'docct' ? 'DocCT' : source === 'syllogimous' ? 'Syllogimous' : source === 'ict' ? 'ICT' : 'Quad Box',
+    sourceLabel: TRAINERS[source].label,
     timestamp,
     completedAt: new Date(timestamp),
     day: getGameDay(timestamp),
     status: game.status || 'completed',
     variant,
     modeKey: `${source}:${variant}`,
-    modeLabel: source === 'docct' ? titleCase(variant) : titleCase(variant),
-    nLevel: source === 'ict' ? null : numberOrNull(game.nBack),
+    modeLabel: source === 'posner' ? (variant === 'time' ? 'Timed' : 'Fixed trials') : titleCase(variant),
+    nLevel: source === 'ict' || source === 'posner' ? null : numberOrNull(game.nBack),
+    peakLevel: source === 'posner' ? numberOrNull(details?.peakLevel) : null,
     accuracy,
-    durationSec: Math.max(0, numberOrNull(game.elapsedSeconds) ?? numberOrNull(game.docct?.durationSec) ?? numberOrNull(game.syllogimous?.durationSec) ?? numberOrNull(game.ict?.durationSec) ?? 0),
+    durationSec: Math.max(0, numberOrNull(game.elapsedSeconds) ?? numberOrNull(details?.durationSec) ?? 0),
     hits,
     possible,
     modalities,
     fastestIntervalMs: numberOrNull(game.docct?.fastestIntervalMs) ?? numberOrNull(game.ict?.fastestIntervalMs),
     endingIntervalMs: numberOrNull(game.docct?.endingIntervalMs) ?? numberOrNull(game.ict?.endingIntervalMs),
-    responseTimeMs: numberOrNull(game.docct?.averageResponseTimeMs) ?? numberOrNull(game.syllogimous?.averageResponseTimeMs) ?? numberOrNull(game.ict?.averageResponseTimeMs),
+    responseTimeMs: source === 'posner' && details?.timeouts === possible ? null : numberOrNull(details?.averageResponseTimeMs),
     streaks: numberOrNull(game.docct?.streaks),
     averagePremises: numberOrNull(game.syllogimous?.averagePremises),
     raw: game,
@@ -190,7 +187,7 @@ const primaryProgressModes = [
 ]
 
 export function getProgressModeOptions(sessions, source = 'all') {
-  if (source === 'docct' || source === 'syllogimous' || source === 'ict') {
+  if (source !== 'quad-box' && Object.hasOwn(TRAINERS, source)) {
     const options = new Map()
     for (const session of sessions) {
       if (session.source !== source || options.has(session.modeKey)) continue
@@ -264,6 +261,8 @@ export function metricValue(session, metric, thresholds = DEFAULT_THRESHOLDS) {
     }
     case 'n':
       return Number.isFinite(n) ? n : null
+    case 'peakLevel':
+      return Number.isFinite(session.peakLevel) ? session.peakLevel : null
     case 'accuracy':
       return accuracy * 100
     case 'nAccuracy':
@@ -391,15 +390,14 @@ export function getLifetimeTotals(sessions) {
     quad: emptyLifetimeTotal(),
     dual: emptyLifetimeTotal(),
     ict: emptyLifetimeTotal(),
+    posner: emptyLifetimeTotal(),
   }
 
   for (const session of sessions) {
-    const key = session.source === 'docct'
-      ? 'docct'
+    const key = ['docct', 'ict', 'posner'].includes(session.source)
+      ? session.source
       : session.source === 'syllogimous'
         ? 'rrt'
-        : session.source === 'ict'
-          ? 'ict'
         : session.modeKey === 'quad-box:quad'
           ? 'quad'
           : session.modeKey === 'quad-box:dual'
@@ -449,7 +447,7 @@ export function sessionsToCsv(sessions) {
   const columns = [
     'trainer', 'completed_at', 'game_day', 'mode', 'n_level', 'accuracy_percent',
     'duration_seconds', 'correct', 'possible', 'fastest_interval_ms',
-    'ending_interval_ms', 'average_response_ms', 'streaks',
+    'ending_interval_ms', 'average_response_ms', 'streaks', 'peak_level',
   ]
   const rows = sessions.map((session) => [
     session.sourceLabel,
@@ -465,6 +463,7 @@ export function sessionsToCsv(sessions) {
     session.endingIntervalMs,
     session.responseTimeMs,
     session.streaks,
+    session.peakLevel,
   ])
   return [columns, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')
 }

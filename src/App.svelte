@@ -4,50 +4,65 @@ import DefaultGame from "./lib/DefaultGame.svelte"
 import TallyGame from "./lib/TallyGame.svelte"
 import ErrorDisplay from "./lib/ErrorDisplay.svelte"
 import SuiteNav from "./lib/SuiteNav.svelte"
+import InfoPage from "./lib/InfoPage.svelte"
+import AnecdotesPage from "./lib/AnecdotesPage.svelte"
+import { views } from "./lib/suiteViews.js"
+import { viewFromLocation, viewPath } from "./lib/routing.js"
 import CommunityLinks from "./lib/CommunityLinks.svelte"
 import { settings } from "./stores/settingsStore"
 import { setMobile } from "./stores/mobileStore"
 import { isPlaying } from "./stores/gameRunningStore"
 import { analytics } from "./stores/analyticsStore"
-import { addDocctSession, addIctSession, addSyllogimousSession, deleteGamesBySource } from "./lib/gamedb"
+import { addDocctSession, addIctSession, addPosnerSession, addSyllogimousSession, deleteGamesBySource } from "./lib/gamedb"
 import { error } from "./stores/errorStore"
 import { onMount, onDestroy } from "svelte"
 
 $: theme = $settings.theme === 'dark' ? 'black' : 'bumblebee'
-let view = 'quad-box'
+let view = viewFromLocation()
+let routeIndex = window.history.state?.routeIndex ?? 0
 let docctActive = false
 let syllogimousActive = false
 let ictActive = false
+let posnerActive = false
 let renderedQuadMode = $settings.mode
-let optionalViewPromise = null
 const optionalViews = new Map()
 const optionalViewLoaders = {
   docct: () => import('./lib/docct/DocctApp.svelte'),
   syllogimous: () => import('./lib/syllogimous/SyllogimousApp.svelte'),
   ict: () => import('./lib/ict/IctApp.svelte'),
+  posner: () => import('./lib/posner/PosnerApp.svelte'),
   statistics: () => import('./lib/statistics/StatisticsPage.svelte'),
 }
-$: navigationLocked = $isPlaying || docctActive || syllogimousActive || ictActive
+$: navigationLocked = $isPlaying || docctActive || syllogimousActive || ictActive || posnerActive
 $: if (!$isPlaying) renderedQuadMode = $settings.mode
-$: pageTitle = view === 'docct'
-  ? 'DocCT'
-  : view === 'syllogimous'
-    ? 'Syllogimous'
-    : view === 'ict'
-      ? 'ICT'
-      : view === 'statistics'
-        ? 'Statistics'
-        : 'Quad Box'
+$: pageTitle = views.find(item => item.id === view).label
 
-const navigate = (nextView) => {
-  if (navigationLocked && nextView !== view) return
+function loadView(id) {
+  if (!optionalViewLoaders[id]) return null
+  if (!optionalViews.has(id)) optionalViews.set(id, optionalViewLoaders[id]())
+  return optionalViews.get(id)
+}
+$: optionalViewPromise = loadView(view)
+
+function navigate(nextView) {
+  if (navigationLocked || nextView === view) return
+  const path = viewPath(nextView)
+  if (path) window.history.pushState({ routeIndex: ++routeIndex }, '', path)
   view = nextView
-  if (optionalViewLoaders[nextView]) {
-    if (!optionalViews.has(nextView)) {
-      optionalViews.set(nextView, optionalViewLoaders[nextView]())
-    }
-    optionalViewPromise = optionalViews.get(nextView)
+}
+
+function handlePopState(event) {
+  const nextView = viewFromLocation()
+  const nextIndex = event.state?.routeIndex ?? 0
+  if (navigationLocked && nextView !== view) {
+    // Undo a history traversal without remounting the active trainer.
+    const delta = routeIndex - nextIndex
+    if (delta) window.history.go(delta)
+    else window.history.replaceState({ routeIndex }, '', viewPath(view))
+    return
   }
+  routeIndex = nextIndex
+  view = nextView
 }
 
 const persistDocctSession = async (session) => {
@@ -145,6 +160,8 @@ onDestroy(async () => {
 
 </script>
 
+<svelte:window on:popstate={handlePopState} />
+
 <svelte:head>
   <title>{pageTitle} · Cognitive Suite</title>
 </svelte:head>
@@ -153,7 +170,11 @@ onDestroy(async () => {
   <ErrorDisplay />
   <SuiteNav active={view} locked={navigationLocked} onNavigate={navigate} />
   <div class="min-h-0 flex-1 overflow-hidden">
-    {#if view === 'quad-box'}
+    {#if view === 'info'}
+      <InfoPage onNavigate={navigate} />
+    {:else if view === 'anecdotes'}
+      <AnecdotesPage />
+    {:else if view === 'quad-box'}
       <main class="h-full">
         <Drawer>
           {#if renderedQuadMode === 'tally' || renderedQuadMode === 'vtally' || renderedQuadMode === 'atally'}
@@ -192,6 +213,14 @@ onDestroy(async () => {
       {:catch reason}
         <div class="p-6 text-error">{reason?.message || 'Could not load ICT'}</div>
       {/await}
+    {:else if view === 'posner'}
+      {#await optionalViewPromise}
+        <div class="flex h-full items-center justify-center"><span class="loading loading-spinner loading-lg"></span></div>
+      {:then module}
+        <svelte:component this={module.default} onActiveChange={(active) => posnerActive = active} onSessionComplete={addPosnerSession} />
+      {:catch reason}
+        <div class="p-6 text-error">{reason?.message || 'Could not load Posner'}</div>
+      {/await}
     {:else}
       {#await optionalViewPromise}
         <div class="flex h-full items-center justify-center"><span class="loading loading-spinner loading-lg"></span></div>
@@ -202,7 +231,7 @@ onDestroy(async () => {
       {/await}
     {/if}
   </div>
-  <CommunityLinks />
+  <CommunityLinks locked={navigationLocked} />
 </div>
 
 <style>

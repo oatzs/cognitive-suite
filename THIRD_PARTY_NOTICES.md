@@ -99,3 +99,11 @@ Training from https://ict-five-tau.vercel.app/, retrieved on September 29,
 2026. The published application did not identify a public source repository or
 include a license notice. The ICT files under `public/ict/` are not covered by
 Cognitive Suite's Unlicense.
+
+## Posner
+
+Cognitive Suite's Posner trainer uses TURPENSTEIN's Semantic LTMR mixed task
+as a behavioral reference. The reference is available at
+https://github.com/turpenstein/posner/tree/42d27dde854ebc090cf243b0a2eddb9e46232b6d.
+That revision contains no license file. The Svelte implementation uses original
+code and word pairs. No upstream HTML or logo is bundled.

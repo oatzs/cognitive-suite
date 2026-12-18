@@ -14,6 +14,7 @@
   import { MAX_BACKUP_CHARACTERS } from '../sessionBackup'
   import {
     METRICS,
+    TRAINERS,
     filterSessions,
     formatMetric,
     getBestThresholdScores,
@@ -42,31 +43,21 @@
   let importing = false
   let transferNotice = null
 
-  const nbackMetrics = ['adjusted', 'brainWorkshop', 'sessions', 'n', 'nAccuracy', 'weightedAccuracy']
-  const docctMetrics = [...nbackMetrics, 'fastestInterval', 'responseTime']
-  const syllogimousMetrics = ['accuracy', 'sessions', 'responseTime']
-  const ictMetrics = ['accuracy', 'sessions', 'responseTime', 'fastestInterval']
-  const metricsForSource = (trainer) => trainer === 'docct'
-    ? docctMetrics
-    : trainer === 'syllogimous'
-      ? syllogimousMetrics
-      : trainer === 'ict'
-        ? ictMetrics
-        : nbackMetrics
-  const defaultMetricForSource = (trainer) => trainer === 'syllogimous' || trainer === 'ict' ? 'accuracy' : 'adjusted'
   const lifetimeCardDefinitions = {
     docct: { key: 'docct', label: 'DocCT' },
     rrt: { key: 'rrt', label: 'RRT' },
     quad: { key: 'quad', label: 'Quad N-back' },
     dual: { key: 'dual', label: 'Dual N-back' },
     ict: { key: 'ict', label: 'ICT' },
+    posner: { key: 'posner', label: 'Posner' },
   }
   const lifetimeKeysForSource = {
-    all: ['docct', 'rrt', 'quad', 'dual', 'ict'],
+    all: Object.keys(lifetimeCardDefinitions),
     'quad-box': ['quad', 'dual'],
     docct: ['docct'],
     syllogimous: ['rrt'],
     ict: ['ict'],
+    posner: ['posner'],
   }
 
   async function load() {
@@ -101,13 +92,12 @@
     )
   }
   $: selectedProgressMode = progressModeOptions.find((option) => option.key === progressMode)
-  $: progressSource = selectedProgressMode?.source
-    ?? (source === 'docct' || source === 'syllogimous' || source === 'ict' ? source : 'quad-box')
+  $: progressSource = selectedProgressMode?.source ?? (source === 'all' ? 'quad-box' : source)
+  $: metricOptions = TRAINERS[progressSource].metrics
   $: if (progressSource !== progressMetricSource) {
     progressMetricSource = progressSource
-    if (metric !== 'sessions') metric = defaultMetricForSource(progressSource)
+    if (metric !== 'sessions') metric = metricOptions[0]
   }
-  $: metricOptions = metricsForSource(progressSource)
   $: if (!metricOptions.includes(metric)) metric = metricOptions[0]
   $: thresholds = { advance: Number($settings.successCriteria) || 80, fallback: Number($settings.failureCriteria) || 50 }
   $: filtered = filterSessions(sessions, { source, mode, range })
@@ -222,6 +212,17 @@
   })
 
   const detailText = (session) => {
+    if (session.source === 'posner') {
+      const { progression, startingLevel, endingLevel, timeouts, endedEarly } = session.raw.posner
+      return [
+        `${session.hits}/${session.possible} correct`,
+        `${progression} progression`,
+        `Level ${startingLevel} → ${endingLevel} (peak ${session.peakLevel})`,
+        session.responseTimeMs > 0 && `${Math.round(session.responseTimeMs)}ms response`,
+        timeouts && `${timeouts} timeout${timeouts === 1 ? '' : 's'}`,
+        endedEarly && 'Ended early',
+      ].filter(Boolean).join(' · ')
+    }
     if (session.source === 'ict') {
       const pace = session.raw.ict?.adaptive ? 'Adaptive' : 'Fixed pace'
       const response = Number.isFinite(session.responseTimeMs) && session.responseTimeMs > 0
@@ -268,10 +269,9 @@
           <span>Trainer</span>
           <select class="select select-sm min-w-32" value={source} on:change={(event) => changeSource(event.currentTarget.value)}>
             <option value="all">All trainers</option>
-            <option value="quad-box">Quad Box</option>
-            <option value="docct">DocCT</option>
-            <option value="syllogimous">Syllogimous</option>
-            <option value="ict">ICT</option>
+            {#each Object.entries(TRAINERS) as [key, trainer] (key)}
+              <option value={key}>{trainer.label}</option>
+            {/each}
           </select>
         </label>
 
@@ -365,7 +365,7 @@
           <aside class="border-t border-base-300 pt-4 xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0" aria-label="Lifetime totals">
             <h2 class="mb-3 text-sm font-semibold">Lifetime totals</h2>
             <div
-              class="grid gap-2 {lifetimeCards.length === 5 ? 'sm:grid-cols-3 2xl:grid-cols-5' : lifetimeCards.length === 2 ? 'sm:grid-cols-2' : 'grid-cols-1'}"
+              class="grid gap-2 {source === 'all' ? 'grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6' : lifetimeCards.length === 2 ? 'sm:grid-cols-2' : 'grid-cols-1'}"
               data-lifetime-grid
             >
               {#each lifetimeCards as card (card.key)}

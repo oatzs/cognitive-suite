@@ -5,14 +5,16 @@ import {
   addDocctSession,
   addImportedGames,
   addIctSession,
+  addPosnerSession,
   addSyllogimousSession,
   deleteDB,
   deleteGamesBySource,
   getAllCompletedGames,
+  getPosnerHistory,
   getTrainingSummarySince4AM,
   getYearOfPlayTime,
 } from '../src/lib/gamedb.js'
-import { parseSessionBackup, serializeSessionBackup } from '../src/lib/sessionBackup.js'
+import { parseSessionBackup, planSessionMerge, serializeSessionBackup } from '../src/lib/sessionBackup.js'
 import {
   getModalityRollups,
   groupDaily,
@@ -66,6 +68,23 @@ const ictSession = (timestamp = Date.now(), overrides = {}) => ({
   averageResponseTimeMs: 410,
   endedEarly: false,
   ...overrides,
+})
+
+const posnerSession = (timestamp = Date.now()) => ({
+  sessionId: 'posner-session-a',
+  startedAt: new Date(timestamp - 98_000).toISOString(),
+  completedAt: new Date(timestamp).toISOString(),
+  durationSec: 83.5,
+  mode: 'trials',
+  progression: 'adaptive',
+  startingLevel: 7,
+  endingLevel: 7.5,
+  peakLevel: 8,
+  totalAnswers: 32,
+  correctCount: 24,
+  timeouts: 3,
+  averageResponseTimeMs: 513,
+  endedEarly: false,
 })
 
 describe('imported game persistence', () => {
@@ -188,6 +207,99 @@ describe('imported game persistence', () => {
     const stored = await getAllCompletedGames()
     expect(stored).toHaveLength(1)
     expect(stored[0].ict.endedEarly).toBe(true)
+  })
+
+  it('saves Posner once and preserves scores and active time through backup and restore', async () => {
+    const input = posnerSession()
+    await expect(addPosnerSession(input)).resolves.toBe(true)
+    await expect(addPosnerSession(structuredClone(input))).resolves.toBe(false)
+    const stored = await getAllCompletedGames()
+    expect(stored).toHaveLength(1)
+    expect(stored[0]).toMatchObject({
+      sessionId: input.sessionId,
+      source: 'posner',
+      sourceSessionId: input.sessionId,
+      mode: 'posner',
+      variant: 'trials',
+      completedTrials: 32,
+      elapsedSeconds: 83.5,
+      total: { hits: 24, misses: 8, possible: 32, percent: 0.75 },
+      posner: input,
+    })
+    expect(stored[0]).not.toHaveProperty('nBack')
+    const { games } = parseSessionBackup(serializeSessionBackup(stored))
+    expect(games[0].posner).toEqual(input)
+    expect(planSessionMerge(stored, games)).toEqual({ additions: [], duplicates: 1 })
+    await deleteDB()
+    await addImportedGames(games)
+    expect(await getAllCompletedGames()).toEqual(stored)
+    await expect(getTrainingSummarySince4AM()).resolves.toEqual({ playTime: 0, sessionCount: 0 })
+  })
+
+  it('loads just Posner history in completion order across local and imported runs', async () => {
+    const now = Date.now()
+    const latest = posnerSession(now)
+    const older = { ...posnerSession(now - 200_000), sessionId: 'posner-session-b' }
+    await addPosnerSession(older)
+    const { games } = parseSessionBackup(serializeSessionBackup(await getAllCompletedGames()))
+    await deleteDB()
+    await addImportedGames(games)
+    await addIctSession(ictSession(now))
+    await addPosnerSession(latest)
+    expect(await getPosnerHistory()).toEqual([latest, older])
+  })
+
+  it('saves scored Posner runs ended early and rejects invalid runs', async () => {
+    const input = posnerSession()
+    for (const invalid of [
+      { totalAnswers: 0, correctCount: 0, timeouts: 0 },
+      { totalAnswers: 33 }, { correctCount: 33 }, { timeouts: 9 },
+      { mode: 'unknown' }, { progression: 'unknown' }, { progression: 'manual' }, { endedEarly: 'false' },
+      { startingLevel: 6.5 }, { peakLevel: 7 }, { endingLevel: 21 },
+      { durationSec: 99 }, { completedAt: 'invalid' }, { sessionId: '' },
+      { averageResponseTimeMs: -1 }, { correctCount: 0, timeouts: 32 },
+    ]) {
+      await expect(addPosnerSession({ ...input, ...invalid })).resolves.toBe(false)
+    }
+    await expect(getAllCompletedGames()).resolves.toEqual([])
+    const timed = { ...input, mode: 'time', totalAnswers: 36, endedEarly: true }
+    await expect(addPosnerSession(timed)).resolves.toBe(true)
+    const { games } = parseSessionBackup(serializeSessionBackup(await getAllCompletedGames()))
+    expect(games[0].posner).toEqual(timed)
+  })
+
+  it('accepts a Posner session with only timeouts and no response time', async () => {
+    const input = {
+      ...posnerSession(),
+      progression: 'manual',
+      peakLevel: 7,
+      endingLevel: 7,
+      correctCount: 0,
+      timeouts: 32,
+      averageResponseTimeMs: 0,
+    }
+    await expect(addPosnerSession(input)).resolves.toBe(true)
+    const [stored] = await getAllCompletedGames()
+    expect(stored.total).toMatchObject({ hits: 0, misses: 32, percent: 0 })
+    expect(stored.posner).toEqual(input)
+  })
+
+  it('rejects Posner backups whose session data disagrees with the history record', async () => {
+    await addPosnerSession(posnerSession())
+    const backup = parseSessionBackup(serializeSessionBackup(await getAllCompletedGames()))
+    for (const [change, message] of [
+      [game => { delete game.posner }, 'Posner session data is required'],
+      [game => { game.posner.sessionId = 'other-id' }, 'Posner session identity'],
+      [game => { game.timestamp++ }, 'Posner session times'],
+      [game => { game.variant = 'time' }, 'Posner session scores'],
+      [game => { game.posner.correctCount-- }, 'Posner session scores'],
+      [game => { game.posner.peakLevel = 5 }, 'Invalid Posner levels'],
+      [game => { game.nBack = 1 }, 'Posner sessions cannot have an n-back level'],
+    ]) {
+      const altered = structuredClone(backup)
+      change(altered.games[0])
+      expect(() => parseSessionBackup(JSON.stringify(altered))).toThrow(message)
+    }
   })
 
   it('clears Syllogimous statistics without deleting another trainer’s history', async () => {

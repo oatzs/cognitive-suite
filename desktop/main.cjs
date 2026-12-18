@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url')
 
 const APP_SCHEME = 'quadbox'
 const APP_HOST = 'app'
+const CCT_REPORT = `${APP_SCHEME}://${APP_HOST}/anecdotes/cct/25-days.pdf`
 const DIST_PATH = path.resolve(__dirname, '..', 'dist')
 
 protocol.registerSchemesAsPrivileged([
@@ -77,6 +78,15 @@ function createWindow() {
 
   window.once('ready-to-show', () => window.show())
   window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === CCT_REPORT) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          autoHideMenuBar: true,
+          webPreferences: { plugins: true, sandbox: true, contextIsolation: true, nodeIntegration: false },
+        },
+      }
+    }
     openExternal(url)
     return { action: 'deny' }
   })
