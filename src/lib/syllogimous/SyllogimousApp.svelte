@@ -1,11 +1,12 @@
 <script>
   import { onDestroy } from 'svelte'
+  import { summarizeAnswers } from './sessions.js'
 
   export let onActiveChange = () => {}
   export let onSessionComplete = () => {}
   export let onDataReset = () => {}
 
-  const frameSource = `${import.meta.env.BASE_URL}syllogimous/index.html?v=1.8.0`
+  const frameSource = `${import.meta.env.BASE_URL}syllogimous/index.html?v=20261221`
   const messageSource = 'cognitive-suite:syllogimous'
   let frame
 
@@ -15,8 +16,9 @@
 
     if (event.data.type === 'active-change' || event.data.type === 'ready') {
       onActiveChange(Boolean(event.data.active))
-    } else if (event.data.type === 'session-complete' && event.data.session) {
-      onSessionComplete(event.data.session)
+    } else if (event.data.type === 'session-answers') {
+      const { sessionId, answers, change } = event.data
+      onSessionComplete(summarizeAnswers(sessionId, answers), change)
     } else if (event.data.type === 'data-reset') {
       onDataReset()
     }

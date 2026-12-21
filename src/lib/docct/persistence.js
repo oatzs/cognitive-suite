@@ -29,6 +29,15 @@ export function writeDocctValue(key, value, storage) {
   target.setItem(key, value)
 }
 
+// DocCT replays this list into Statistics on every mount.
+export function removeDocctSession(completedAt) {
+  const raw = readDocctValue(DOCCT_HISTORY_KEY, LEGACY_DOCCT_HISTORY_KEY)
+  if (!raw) return
+  const history = JSON.parse(raw)
+  const remaining = history.filter(entry => entry?.completedAt !== completedAt)
+  if (remaining.length !== history.length) writeDocctValue(DOCCT_HISTORY_KEY, JSON.stringify(remaining))
+}
+
 export function clearDocctPersistence(storage) {
   const target = getStorage(storage)
   if (!target) return

@@ -8,9 +8,12 @@ const root = new URL('../public/syllogimous/', import.meta.url)
 const html = readFileSync(new URL('index.html', root), 'utf8')
 let dom
 let evaluate
+let messages
 
 beforeEach(() => {
   dom = new JSDOM(html, { url: 'https://suite.test/syllogimous/', runScripts: 'outside-only' })
+  messages = []
+  dom.window.parent = { postMessage: message => messages.push(structuredClone(message)) }
   Object.assign(dom.window, { structuredClone, indexedDB: new IDBFactory(), IDBKeyRange })
   const context = dom.getInternalVMContext()
   evaluate = code => runInContext(code, context, { timeout: 10000 })
@@ -40,6 +43,33 @@ function readRelation(question) {
   const actual = question.wordCoordMap[start].map((value, i) => Math.sign(value - question.wordCoordMap[end][i]))
   return stated.every((value, i) => value === actual[i])
 }
+
+describe('RRT session reporting', () => {
+  const reports = () => messages.filter(m => m.type === 'session-answers')
+
+  it('groups untimed answers without locking navigation and separates timed runs', () => {
+    evaluate('checkIfTrue(); goNext(); checkIfFalse()')
+    expect(reports().map(m => m.answers.length)).toEqual([1, 2])
+    expect(reports()[0].sessionId).toBe(reports()[1].sessionId)
+    expect(messages.some(m => m.active)).toBe(false)
+    evaluate('timerToggle.click(); goNext(); checkIfTrue()')
+    expect(reports()).toHaveLength(2)
+    evaluate('timerToggle.click(); goNext(); checkIfTrue()')
+    expect(reports().map(m => m.answers.length)).toEqual([1, 2, 1, 1])
+    expect(new Set(reports().map(m => m.sessionId)).size).toBe(3)
+  })
+
+  it('reports individual removals and starts a new group after Clear Session', () => {
+    dom.window.confirm = () => true
+    evaluate('checkIfTrue(); goNext(); checkIfFalse();')
+    dom.window.document.querySelector('#history-list .delete').click()
+    expect(reports().at(-1)).toMatchObject({ change: 'edit', answers: [expect.any(Object)] })
+    dom.window.document.querySelector('#history-list .delete').click()
+    expect(reports().at(-1)).toMatchObject({ change: 'edit', answers: [] })
+    evaluate('goNext(); checkIfTrue(); clearHistory(); goNext(); checkIfTrue()')
+    expect(reports().at(-1).sessionId).not.toBe(reports().at(-2).sessionId)
+  })
+})
 
 describe('RRT dimensions through 7D', () => {
   it('stops timing after an answer and waits for NEXT before starting a new challenge', () => {

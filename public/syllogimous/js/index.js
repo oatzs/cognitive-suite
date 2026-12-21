@@ -580,6 +580,7 @@ function init() {
     if (timerToggled) {
         startCountDown();
     } else {
+        question.startedAt = Date.now();
         renderTimerBar();
     }
 
@@ -703,6 +704,7 @@ function wowFeedback() {
 
 function storeQuestionAndSave() {
     appState.questions.push(question);
+    suiteBridge.recordAnswer(question);
     if (timerToggle.checked) {
         PROGRESS_STORE.storeCompletedQuestion(question)
     }
@@ -786,8 +788,10 @@ function resetApp() {
 }
 
 function clearHistory() {
-    const confirmed = confirm("Are you sure? (does not remove progress graph history)");
+    const confirmed = confirm("Clear the question list and reset session time? Saved sessions stay in Statistics.");
     if (confirmed) {
+        if (timerToggled) timerToggle.click();
+        else suiteBridge.discard();
         appState.questions = [];
         appState.score = 0;
         save();
@@ -797,8 +801,9 @@ function clearHistory() {
 
 function deleteQuestion(i, isRight) {
     appState.score += (isRight ? -1 : 1);
-    appState.questions.splice(i, 1);
+    const [removed] = appState.questions.splice(i, 1);
     save();
+    suiteBridge.removedAnswer(removed.suiteSessionId);
     renderHQL();
 }
 
@@ -917,7 +922,7 @@ function createHQLI(question, i) {
         <div class="hqli-footer">
             <div>${q.category}</div>
             ${createExplanationButton(q)}
-            <button class="delete">X</button>
+            <button class="delete" title="Delete answer" aria-label="Delete answer ${i + 1}">Delete</button>
         </div>
     </div>
 </div>`;
@@ -925,7 +930,12 @@ function createHQLI(question, i) {
     parent.querySelector(".index").textContent = i + 1;
     parent.querySelector(".delete").addEventListener('click', (e) => {
         e.stopPropagation();
-        deleteQuestion(i, q.correctness === 'right');
+        const message = question.suiteSessionId
+            ? "Delete this answer from History and its linked Statistics session?"
+            : "Delete this answer from History?";
+        if (confirm(message)) {
+            deleteQuestion(i, q.correctness === 'right');
+        }
     });
     const explanationButton = parent.querySelector(".explanation-button");
     if (explanationButton) {
@@ -983,6 +993,7 @@ timerInput.addEventListener("input", evt => {
 });
 
 function handleCountDown() {
+    if (timerToggled !== timerToggle.checked) suiteBridge.timerChanged(timerToggle.checked);
     timerToggled = timerToggle.checked;
     if (timerToggled && !awaitingNext)
         startCountDown();

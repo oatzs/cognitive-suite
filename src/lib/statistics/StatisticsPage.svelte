@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte'
-  import { Download, FileJson, RefreshCw, Upload } from '@lucide/svelte'
-  import { getAllCompletedGames } from '../gamedb'
+  import { Download, FileJson, RefreshCw, Trash2, Upload } from '@lucide/svelte'
+  import { deleteCompletedGame, getAllCompletedGames } from '../gamedb'
   import { formatSeconds } from '../utils'
   import { settings } from '../../stores/settingsStore'
   import ActivityHeatmap from './ActivityHeatmap.svelte'
@@ -29,7 +29,10 @@
     summarizeSessions,
   } from './stats'
 
+  export let onHistoryChange = () => {}
   let games = []
+  let deleting = false
+  let visibleCount = 20
   let loading = true
   let loadError = ''
   let source = 'quad-box'
@@ -112,7 +115,7 @@
   }))
   $: daily = groupDaily(progressSessions, metric, thresholds)
   $: rollups = getModalityRollups(filtered)
-  $: recent = filtered.slice(0, 20)
+  $: recent = filtered.slice(0, visibleCount)
   $: metricConfig = METRICS[metric]
   $: metricValues = filtered.map((session) => metricValue(session, metric, thresholds)).filter(Number.isFinite)
   $: quadBoxBestScores = getBestThresholdScores(quadBoxSessions, thresholds)
@@ -169,6 +172,30 @@
 
   function chooseImportFile() {
     importInput?.click()
+  }
+
+  async function removeSession(session) {
+    const description = `${session.sourceLabel} · ${session.modeLabel} · ${formatDate(session.timestamp)} · ${formatSeconds(session.durationSec)}`
+    const scope = session.source === 'docct' ? 'Statistics and CCT history' : 'Statistics'
+    if (!window.confirm(`Delete this session from ${scope}?\n\n${description}\n\nThis cannot be undone.`)) return
+    deleting = true
+    try {
+      await deleteCompletedGame(session.raw)
+      games = games.filter(game => game.id !== session.id)
+      transferNotice = { kind: 'success', message: `Deleted ${description}.` }
+    } catch (reason) {
+      transferNotice = { kind: 'error', message: reason?.message || 'Could not delete this session.' }
+      return
+    } finally {
+      deleting = false
+    }
+    if (session.source === 'quad-box') {
+      try {
+        await onHistoryChange()
+      } catch {
+        transferNotice = { kind: 'error', message: 'Session deleted. Reopen the app to refresh the N-Back counters.' }
+      }
+    }
   }
 
   async function importJson(event) {
@@ -457,7 +484,7 @@
         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 class="text-sm font-semibold">Recent sessions</h2>
-            <p class="mt-1 text-xs opacity-55">Latest 20 selected sessions.</p>
+            <p class="mt-1 text-xs opacity-55">Showing {recent.length} of {filtered.length} selected sessions.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <input
@@ -467,7 +494,7 @@
               class="hidden"
               on:change={importJson}
             />
-            <button class="btn btn-sm" on:click={chooseImportFile} disabled={importing}>
+            <button class="btn btn-sm" on:click={chooseImportFile} disabled={importing || deleting}>
               <Upload size={16} /> {importing ? 'Importing' : 'Import JSON'}
             </button>
             <button class="btn btn-sm" on:click={exportCsv} disabled={!filtered.length}>
@@ -500,6 +527,7 @@
                 <th>Accuracy</th>
                 <th>Time</th>
                 <th>Details</th>
+                <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -512,15 +540,28 @@
                   <td><span class="score-pill {scoreClass(session.accuracy)}">{formatPercent(session.accuracy)}</span></td>
                   <td>{formatSeconds(session.durationSec)}</td>
                   <td class="text-xs opacity-65">{detailText(session)}</td>
+                  <td>
+                    <button
+                      class="btn btn-sm btn-ghost text-error"
+                      aria-label={`Delete ${session.sourceLabel} session from ${formatDate(session.timestamp)}`}
+                      disabled={deleting || importing}
+                      on:click={() => removeSession(session)}
+                    >
+                      <Trash2 size={15} /> Delete
+                    </button>
+                  </td>
                 </tr>
               {:else}
                 <tr>
-                  <td colspan="7" class="py-10 text-center opacity-55">No completed sessions in this selection.</td>
+                  <td colspan="8" class="py-10 text-center opacity-55">No completed sessions in this selection.</td>
                 </tr>
               {/each}
             </tbody>
           </table>
         </div>
+        {#if recent.length < filtered.length}
+          <button class="btn btn-sm mt-3" on:click={() => visibleCount += 20}>Show older sessions</button>
+        {/if}
       </section>
     {/if}
   </div>

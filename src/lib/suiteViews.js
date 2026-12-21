@@ -26,7 +26,7 @@ export const exercises = [
     icon: Network,
     skill: 'Fluid Reasoning',
     description: 'Grounded in Relational Frame Theory (RFT), RRT is designed to directly target Fluid Reasoning (Gf / FRI) and first-principles problem-solving. By evaluating complex relational matrices (such as spatial, comparative, distinction, and temporal logic), RRT trains the brain to construct and integrate dynamic spatial mental maps on the fly.',
-    tip: 'I suggest reading the ULTIMATE RRT GUIDE on the Mindbuilding Discord server forum.',
+    tip: 'Both timed and untimed play count in Statistics. Take breaks after answering, before you press NEXT. For more practice tips, see the ULTIMATE RRT GUIDE on the Mindbuilding Discord server forum.',
   },
   {
     id: 'ict',

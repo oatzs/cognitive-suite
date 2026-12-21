@@ -29,6 +29,7 @@ const createAnalyticsStore = () => {
   loadAnalytics().then(analytics => set(analytics))
   return {
     subscribe,
+    refresh: async () => set(await loadAnalytics()),
     refreshDaily: async () => {
       const daily = await loadDailyAnalytics()
       update(current => ({ ...current, ...daily }))

@@ -1,6 +1,6 @@
-(() => {
+const suiteBridge = (() => {
     const MESSAGE_SOURCE = 'cognitive-suite:syllogimous';
-    let activeSession = null;
+    let sessionId = null;
 
     const postToSuite = (type, detail = {}) => {
         if (window.parent === window) return;
@@ -10,79 +10,44 @@
     const createSessionId = () => globalThis.crypto?.randomUUID?.()
         ?? `syllogimous:${Date.now()}:${Math.random().toString(36).slice(2)}`;
 
-    const startSuiteSession = () => {
-        if (activeSession) return;
-        activeSession = {
-            sessionId: createSessionId(),
-            startedAt: Date.now(),
-            correctCount: 0,
-            totalAnswers: 0,
-            totalResponseTimeMs: 0,
-            totalPremises: 0,
-            categoryCounts: {},
-        };
-        postToSuite('active-change', { active: true });
-    };
-
-    const trackCompletedQuestion = () => {
-        if (!activeSession || !question) return;
-        const responseTimeMs = Number(question.answeredAt) - Number(question.startedAt);
-        const category = String(question.type || question.category || 'relational-reasoning').split(':')[0];
-        const premiseCount = Number(question.plen) || question.premises?.length || 0;
-
-        activeSession.totalAnswers++;
-        if (question.correctness === 'right') activeSession.correctCount++;
-        if (Number.isFinite(responseTimeMs) && responseTimeMs >= 0) {
-            activeSession.totalResponseTimeMs += responseTimeMs;
+    // History is the source of truth when a long answer is removed, even after a reload.
+    function report(id, change) {
+        const answers = appState.questions
+            .filter(q => q.suiteSessionId === id)
+            .map(q => ({
+                startedAt: q.startedAt, answeredAt: q.answeredAt, correctness: q.correctness,
+                type: q.type || q.category, plen: q.plen || q.premises?.length,
+            }));
+        if (answers.length || change === 'edit') {
+            postToSuite('session-answers', { sessionId: id, change, answers });
         }
-        activeSession.totalPremises += premiseCount;
-        activeSession.categoryCounts[category] = (activeSession.categoryCounts[category] || 0) + 1;
-    };
+    }
 
-    const finishSuiteSession = () => {
-        const session = activeSession;
-        activeSession = null;
+    function timerChanged(running) {
+        if (!running && sessionId) report(sessionId, 'complete');
+        sessionId = running ? createSessionId() : null;
+        postToSuite('active-change', { active: running });
+    }
+
+    function recordAnswer(q) {
+        sessionId ??= createSessionId();
+        q.suiteSessionId = sessionId;
+        // Untimed play has no stop button. Save each answer under the same run.
+        if (!timerToggled) report(sessionId, 'append');
+    }
+
+    function removedAnswer(id) {
+        if (!id || (timerToggled && id === sessionId)) return;
+        report(id, 'edit');
+    }
+
+    function discard() {
+        sessionId = null;
         postToSuite('active-change', { active: false });
-        if (!session || session.totalAnswers === 0) return;
+    }
 
-        const completedTimestamp = Date.now();
-        const categories = Object.keys(session.categoryCounts);
-        postToSuite('session-complete', {
-            session: {
-                sessionId: session.sessionId,
-                startedAt: new Date(session.startedAt).toISOString(),
-                completedAt: new Date(completedTimestamp).toISOString(),
-                durationSec: Math.max(0, (completedTimestamp - session.startedAt) / 1000),
-                mode: categories.length === 1 ? categories[0] : 'mixed',
-                correctCount: session.correctCount,
-                totalAnswers: session.totalAnswers,
-                averageResponseTimeMs: session.totalResponseTimeMs / session.totalAnswers,
-                averagePremises: session.totalPremises / session.totalAnswers,
-                categoryCounts: session.categoryCounts,
-            },
-        });
-    };
-
-    const discardSuiteSession = () => {
-        activeSession = null;
-        postToSuite('active-change', { active: false });
-    };
-
-    const originalStoreQuestionAndSave = storeQuestionAndSave;
-    storeQuestionAndSave = function () {
-        originalStoreQuestionAndSave();
-        trackCompletedQuestion();
-    };
-
-    const originalHandleCountDown = handleCountDown;
-    handleCountDown = function () {
-        const wasRunning = timerToggled;
-        originalHandleCountDown();
-        if (timerToggled && !wasRunning) startSuiteSession();
-        if (!timerToggled && wasRunning) finishSuiteSession();
-    };
-
-    window.addEventListener('pagehide', discardSuiteSession);
-    window.addEventListener('syllogimous-reset', discardSuiteSession);
+    window.addEventListener('pagehide', discard);
+    window.addEventListener('syllogimous-reset', discard);
     postToSuite('ready', { active: false });
+    return { timerChanged, recordAnswer, removedAnswer, discard };
 })();

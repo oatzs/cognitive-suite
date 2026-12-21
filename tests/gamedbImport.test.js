@@ -7,6 +7,7 @@ import {
   addIctSession,
   addPosnerSession,
   addSyllogimousSession,
+  deleteCompletedGame,
   deleteDB,
   deleteGamesBySource,
   getAllCompletedGames,
@@ -14,8 +15,10 @@ import {
   getTrainingSummarySince4AM,
   getYearOfPlayTime,
 } from '../src/lib/gamedb.js'
+import { recoverRrtHistory, summarizeAnswers } from '../src/lib/syllogimous/sessions.js'
 import { parseSessionBackup, planSessionMerge, serializeSessionBackup } from '../src/lib/sessionBackup.js'
 import {
+  getLifetimeTotals,
   getModalityRollups,
   groupDaily,
   METRICS,
@@ -166,6 +169,44 @@ describe('imported game persistence', () => {
       playTime: 0,
       sessionCount: 0,
     })
+  })
+
+  it('recovers only unsaved RRT answers and keeps deleted runs out of Statistics', async () => {
+    const end = Date.now() - 600000
+    await addSyllogimousSession(syllogimousSession(end))
+    const questions = [-5000, 1000, 100000].map(delta => ({
+      startedAt: end + delta, answeredAt: end + delta + 3000, correctness: 'right', type: 'linear', plen: 3,
+    }))
+    let raw = JSON.stringify({ questions })
+    const storage = { getItem: () => raw, setItem: (_, value) => { raw = value } }
+    await recoverRrtHistory(storage)
+    await recoverRrtHistory(storage)
+    const games = await getAllCompletedGames()
+    expect(games).toHaveLength(2)
+    expect(games[0]).toMatchObject({ completedTrials: 2, elapsedSeconds: 6 })
+    expect(getLifetimeTotals(normalizeGames(games)).rrt).toEqual({ sessions: 2, durationSec: 18.5 })
+    await deleteCompletedGame(games[0])
+    await recoverRrtHistory(storage)
+    await addSyllogimousSession(summarizeAnswers(games[0].sessionId, questions.slice(-1)), 'edit')
+    expect(await getAllCompletedGames()).toEqual([games[1]])
+  })
+
+  it('updates a single RRT session and recalculates scores and time after individual deletions', async () => {
+    const fast = { startedAt: 1000, answeredAt: 4500, correctness: 'right', type: 'linear' }
+    const slow = { startedAt: 8000, answeredAt: 208000, correctness: 'wrong', type: 'distinction' }
+    const save = (answers, change) => addSyllogimousSession(summarizeAnswers('run-a', answers), change)
+    await save([fast], 'append')
+    await save([fast, slow], 'append')
+    await save([fast], 'append')
+    const all = await getAllCompletedGames()
+    expect(all).toHaveLength(1)
+    expect(all[0]).toMatchObject({ elapsedSeconds: 203.5, variant: 'mixed', total: { percent: 0.5 } })
+    await save([fast], 'edit')
+    const edited = await getAllCompletedGames()
+    expect(edited[0]).toMatchObject({ id: all[0].id, elapsedSeconds: 3.5, variant: 'linear', total: { percent: 1 } })
+    expect(parseSessionBackup(serializeSessionBackup(edited)).games[0].syllogimous.totalAnswers).toBe(1)
+    await save([], 'edit')
+    expect(await getAllCompletedGames()).toHaveLength(0)
   })
 
   it('stores an ICT session once and round-trips its portable history without affecting N-back summaries', async () => {

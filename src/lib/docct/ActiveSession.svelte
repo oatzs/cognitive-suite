@@ -149,6 +149,14 @@
     if (!viewport || !shell) return {};
 
     function syncViewport() {
+      // Desktop window resizing changes visualViewport.height too. Only override
+      // the shell when a virtual keyboard has reduced the visible viewport.
+      if (window.innerHeight - viewport!.height < 100) {
+        shell!.style.removeProperty('height');
+        shell!.style.removeProperty('top');
+        return;
+      }
+
       shell!.style.height = `${viewport!.height}px`;
       shell!.style.top = `${viewport!.offsetTop}px`;
       if (document.activeElement === node) {

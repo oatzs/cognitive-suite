@@ -15,6 +15,7 @@ import { isPlaying } from "./stores/gameRunningStore"
 import { analytics } from "./stores/analyticsStore"
 import { addDocctSession, addIctSession, addPosnerSession, addSyllogimousSession, deleteGamesBySource } from "./lib/gamedb"
 import { error } from "./stores/errorStore"
+import { recoverRrtHistory } from "./lib/syllogimous/sessions.js"
 import { onMount, onDestroy } from "svelte"
 
 $: theme = $settings.theme === 'dark' ? 'black' : 'bumblebee'
@@ -26,12 +27,15 @@ let ictActive = false
 let posnerActive = false
 let renderedQuadMode = $settings.mode
 const optionalViews = new Map()
+const rrtRecovery = recoverRrtHistory().catch(reason => {
+  error.set({ message: 'Could not recover RRT history', stacktrace: reason?.stack || reason })
+})
 const optionalViewLoaders = {
   docct: () => import('./lib/docct/DocctApp.svelte'),
-  syllogimous: () => import('./lib/syllogimous/SyllogimousApp.svelte'),
+  syllogimous: () => rrtRecovery.then(() => import('./lib/syllogimous/SyllogimousApp.svelte')),
   ict: () => import('./lib/ict/IctApp.svelte'),
   posner: () => import('./lib/posner/PosnerApp.svelte'),
-  statistics: () => import('./lib/statistics/StatisticsPage.svelte'),
+  statistics: () => rrtRecovery.then(() => import('./lib/statistics/StatisticsPage.svelte')),
 }
 $: navigationLocked = $isPlaying || docctActive || syllogimousActive || ictActive || posnerActive
 $: if (!$isPlaying) renderedQuadMode = $settings.mode
@@ -88,10 +92,9 @@ const persistDocctSession = async (session) => {
   }
 }
 
-const persistSyllogimousSession = async (session) => {
+const persistSyllogimousSession = async (session, change) => {
   try {
-    const added = await addSyllogimousSession(session)
-    if (added) await analytics.refreshDaily()
+    await addSyllogimousSession(session, change)
   } catch (reason) {
     error.set({
       message: reason?.message || 'Could not save the Syllogimous session',
@@ -225,7 +228,7 @@ onDestroy(async () => {
       {#await optionalViewPromise}
         <div class="flex h-full items-center justify-center"><span class="loading loading-spinner loading-lg"></span></div>
       {:then module}
-        <svelte:component this={module.default} />
+        <svelte:component this={module.default} onHistoryChange={analytics.refresh} />
       {:catch reason}
         <div class="p-6 text-error">{reason?.message || 'Could not load statistics'}</div>
       {/await}

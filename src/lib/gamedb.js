@@ -1,5 +1,6 @@
 import { getGameDay, getTruncatedDate } from "./utils"
 import { createSessionId } from "./sessionId"
+import { removeDocctSession } from './docct/persistence.js'
 import { sanitizePosnerSession, SessionBackupError } from "./sessionBackup.js"
 const DB_NAME = "QuadBoxNBack"
 const DB_VERSION = 3
@@ -163,7 +164,10 @@ export async function addDocctSession(session) {
   })
 }
 
-export async function addSyllogimousSession(session) {
+export async function addSyllogimousSession(session, change = 'complete') {
+  if (change === 'edit' && session.totalAnswers === 0 && session.sessionId) {
+    return saveRrtRecord(session.sessionId, null, change)
+  }
   const completedAt = new Date(session.completedAt)
   const startedAt = new Date(session.startedAt)
   if (!Number.isFinite(completedAt.getTime()) || !Number.isFinite(startedAt.getTime())) return false
@@ -174,7 +178,8 @@ export async function addSyllogimousSession(session) {
   const hits = Math.min(completedTrials, Math.max(0, Math.floor(Number(session.correctCount) || 0)))
   const timestamp = completedAt.getTime()
   const startTimestamp = Math.max(timestamp - 86_400_000, startedAt.getTime())
-  const durationSec = (timestamp - startTimestamp) / 1000
+  const elapsed = (timestamp - startTimestamp) / 1000
+  const durationSec = Number.isFinite(session.durationSec) ? Math.max(0, Math.min(session.durationSec, elapsed)) : elapsed
   const mode = typeof session.mode === 'string' && session.mode ? session.mode.slice(0, 100) : 'mixed'
   const sourceSessionId = typeof session.sessionId === 'string' && session.sessionId
     ? session.sessionId.slice(0, 256)
@@ -216,22 +221,35 @@ export async function addSyllogimousSession(session) {
     },
   }
 
+  return saveRrtRecord(sourceSessionId, record, change)
+}
+
+async function saveRrtRecord(sourceSessionId, record, change) {
   const db = await openDB()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite")
     const store = tx.objectStore(STORE_NAME)
-    const existing = store.index("source_session").getKey(['syllogimous', sourceSessionId])
-    let added = false
+    const existing = store.index("source_session").get(['syllogimous', sourceSessionId])
+    let changed = false
 
     existing.onsuccess = () => {
-      if (existing.result === undefined) {
+      const previous = existing.result
+      if (!previous) {
+        // Editing an answer must not restore a run deleted from Statistics.
+        if (change === 'edit') return
         store.add(record)
-        added = true
+      } else if (change === 'edit' && !record) {
+        store.delete(previous.id)
+      } else if (change === 'edit' || (change === 'append' && record.completedTrials > previous.completedTrials)) {
+        store.put({ ...record, id: previous.id })
+      } else {
+        return
       }
+      changed = true
     }
     tx.oncomplete = () => {
       db.close()
-      resolve(added)
+      resolve(changed)
     }
     tx.onerror = () => {
       db.close()
@@ -420,6 +438,31 @@ export async function getAllCompletedGames() {
   })
 }
 
+export async function deleteCompletedGame(game) {
+  if (!Number.isSafeInteger(game.id)) throw new Error('Missing session ID')
+  const db = await openDB()
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      const store = tx.objectStore(STORE_NAME)
+      const request = store.get(game.id)
+      request.onsuccess = () => {
+        const row = request.result
+        if (row?.status !== 'completed' || row.timestamp !== game.timestamp || row.sessionId !== game.sessionId) {
+          tx.abort()
+          return
+        }
+        if (row.source === 'docct') removeDocctSession(row.docct.completedAt)
+        store.delete(row.id)
+      }
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error || new Error('Session changed. Refresh Statistics and try again.'))
+    })
+  } finally {
+    db.close()
+  }
+}
+
 export async function deleteGamesBySource(source) {
   const db = await openDB()
   return new Promise((resolve, reject) => {
@@ -588,7 +631,7 @@ const addScoreMetadata = (game) => {
   }
   game.source = game.source || 'quad-box'
   game.variant = game.variant || game.title || game.mode || 'unknown'
-  if (['ict', 'posner'].includes(game.source) && Number.isFinite(game[game.source]?.durationSec)) {
+  if (['ict', 'posner', 'syllogimous'].includes(game.source) && Number.isFinite(game[game.source]?.durationSec)) {
     game.elapsedSeconds = Math.max(0, game[game.source].durationSec)
   } else if ('start' in game) {
     game.elapsedSeconds = (game.timestamp - game.start) / 1000

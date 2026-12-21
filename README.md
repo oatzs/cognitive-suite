@@ -28,7 +28,7 @@ show a security warning on first launch.
 
 Imports are additive: sessions from both devices are merged, duplicates are
 skipped, and malformed or conflicting backups make no changes. The JSON backup
-contains completed Quad Box and DocCT sessions, completed timed Syllogimous
+contains completed Quad Box and DocCT sessions, timed and untimed Syllogimous
 runs, and recorded ICT and Posner runs. It does not contain application settings, Syllogimous profiles, or the
 game's full per-question history.
 Treat backup files as private training data.
